@@ -59,8 +59,19 @@ def detect_lang(text: str) -> str:
     return "ko" if _HANGUL.search(text) else "en"
 
 
+def _repair_mojibake(text: str) -> str:
+    """UTF-8 바이트를 latin-1 로 잘못 해석한 경우(예: 'ì•ˆë…•')를 되돌립니다."""
+    if text.isascii() or _HANGUL.search(text):
+        return text
+    try:
+        fixed = text.encode("latin-1").decode("utf-8")
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        return text
+    return fixed if _HANGUL.search(fixed) else text
+
+
 def clean_text(raw: str) -> str:
-    text = (raw or "").replace("\r\n", "\n").strip()
+    text = _repair_mojibake((raw or "").replace("\r\n", "\n").strip())
     # 제어문자 제거 (줄바꿈은 유지)
     text = "".join(ch for ch in text if ch == "\n" or ch >= " ")
     text = re.sub(r"[ \t]+", " ", text)

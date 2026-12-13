@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>영고 보이스 API · 성우급 무료 음성 합성</title>
+<meta name="description" content="영고·말문클릭·플레이온 AI 아바타용 성우급 자연스러운 무료 음성 API (Edge-TTS on Vercel)" />
+<style>
+  :root{
+    --bg:#0b1020;
+    --panel:rgba(255,255,255,.055);
+    --panel-2:rgba(255,255,255,.09);
+    --line:rgba(255,255,255,.12);
+    --tx:#eef2ff;
+    --tx-dim:#9aa5c3;
+    --accent:#5b8cff;
+    --accent-2:#7de2c3;
+    --danger:#ff7b8a;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{
+    background:
+      radial-gradient(1000px 600px at 12% -10%, #1b2a6b 0%, transparent 60%),
+      radial-gradient(900px 500px at 92% 8%, #124a4a 0%, transparent 55%),
+      var(--bg);
+    color:var(--tx);
+    font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    -webkit-font-smoothing:antialiased;
+    display:flex;justify-content:center;
+    padding:28px 16px 56px;
+  }
+  .wrap{width:100%;max-width:720px}
+  header{margin-bottom:22px}
+  .brand{display:flex;align-items:center;gap:12px}
+  .logo{
+    width:44px;height:44px;border-radius:13px;flex:0 0 auto;
+    background:linear-gradient(135deg,var(--accent),var(--accent-2));
+    display:grid;place-items:center;font-size:22px;
+    box-shadow:0 8px 24px rgba(91,140,255,.35);
+  }
+  h1{font-size:21px;margin:0;letter-spacing:-.3px}
+  .sub{color:var(--tx-dim);font-size:13.5px;margin:6px 0 0;line-height:1.55}
+  .card{
+    background:var(--panel);border:1px solid var(--line);border-radius:20px;
+    padding:20px;backdrop-filter:blur(14px);
+    box-shadow:0 20px 60px rgba(0,0,0,.35);
+  }
+  .card + .card{margin-top:16px}
+  .label{font-size:12.5px;color:var(--tx-dim);letter-spacing:.2px;margin:0 0 9px;font-weight:600}
+  .samples{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+  .sample{
+    text-align:left;padding:11px 13px;border-radius:13px;cursor:pointer;
+    background:var(--panel-2);border:1px solid var(--line);color:var(--tx);
+    font:inherit;font-size:13.5px;line-height:1.35;transition:.16s;
+  }
+  .sample:hover{border-color:rgba(125,226,195,.5);transform:translateY(-1px)}
+  .sample b{display:block;font-size:13.5px}
+  .sample span{color:var(--tx-dim);font-size:11.5px}
+  textarea{
+    width:100%;min-height:104px;resize:vertical;padding:14px;border-radius:14px;
+    background:rgba(0,0,0,.25);border:1px solid var(--line);color:var(--tx);
+    font:inherit;font-size:15px;line-height:1.6;outline:none;
+  }
+  textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(91,140,255,.18)}
+  .meta{display:flex;justify-content:space-between;font-size:11.5px;color:var(--tx-dim);margin-top:6px}
+  .row{display:grid;grid-template-columns:1fr 130px;gap:10px;margin-top:14px}
+  select{
+    width:100%;padding:12px 12px;border-radius:13px;background:rgba(0,0,0,.25);
+    border:1px solid var(--line);color:var(--tx);font:inherit;font-size:14px;outline:none;
+  }
+  select:focus{border-color:var(--accent)}
+  .play{
+    margin-top:16px;width:100%;padding:15px 18px;border:0;border-radius:15px;cursor:pointer;
+    background:linear-gradient(135deg,var(--accent),#7a6bff);color:#fff;font:inherit;
+    font-size:16px;font-weight:700;letter-spacing:.2px;
+    box-shadow:0 12px 28px rgba(91,140,255,.35);transition:.16s;
+  }
+  .play:hover{filter:brightness(1.07);transform:translateY(-1px)}
+  .play:disabled{opacity:.55;cursor:progress;transform:none}
+  .status{margin-top:12px;font-size:13px;color:var(--tx-dim);min-height:19px;line-height:1.5;word-break:break-all}
+  .status.err{color:var(--danger)}
+  audio{width:100%;margin-top:14px;border-radius:12px;display:none}
+  audio.on{display:block}
+  .code{
+    margin-top:16px;padding:12px 13px;border-radius:12px;background:rgba(0,0,0,.3);
+    border:1px solid var(--line);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+    font-size:12px;color:#c3d0f5;word-break:break-all;line-height:1.55;
+  }
+  .code h2{margin:0 0 7px;font-family:inherit;font-size:11.5px;color:var(--tx-dim);letter-spacing:.4px;font-weight:600}
+  .copy{
+    margin-top:9px;padding:8px 12px;border-radius:10px;cursor:pointer;font:inherit;font-size:12px;
+    background:var(--panel-2);color:var(--tx);border:1px solid var(--line);
+  }
+  .copy:hover{border-color:var(--accent)}
+  footer{margin-top:18px;text-align:center;font-size:11.5px;color:var(--tx-dim);line-height:1.7}
+  footer a{color:#9fb6ff;text-decoration:none}
+  @media(max-width:460px){
+    .samples{grid-template-columns:1fr}
+    .row{grid-template-columns:1fr}
+    h1{font-size:19px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="logo">🎙️</div>
+      <div>
+        <h1>영고 보이스 API</h1>
+        <p class="sub">성우급 자연스러운 무료 음성 합성 · 영고 · 말문클릭 · 플레이온 AI 아바타용</p>
+      </div>
+    </div>
+  </header>
+
+  <div class="card">
+    <p class="label">샘플 문장으로 바로 들어보기</p>
+    <div class="samples">
+      <button class="sample" data-lang="ko" data-voice="ko-KR-SunHiNeural"
+        data-text="안녕하세요! 저는 말문클릭의 하늘쌤이에요. 오늘도 즐겁게 한국어를 배워 볼까요?">
+        <b>하늘 · 한국어 여성</b><span>ko-KR-SunHiNeural</span>
+      </button>
+      <button class="sample" data-lang="ko" data-voice="ko-KR-InJoonNeural"
+        data-text="안녕하세요, 인준입니다. 오늘은 한국어로 자기소개하는 법을 함께 배워 봅시다.">
+        <b>인준 · 한국어 남성</b><span>ko-KR-InJoonNeural</span>
+      </button>
+      <button class="sample" data-lang="en" data-voice="en-US-AvaMultilingualNeural"
+        data-text="Hi, I'm Ava! Let's practice English together, one sentence at a time.">
+        <b>Ava · 영어 여성</b><span>en-US-AvaMultilingualNeural</span>
+      </button>
+      <button class="sample" data-lang="en" data-voice="en-US-GuyNeural"
+        data-text="Hey there, I'm Guy. Ready to level up your English speaking skills? Let's go!">
+        <b>Guy · 영어 남성</b><span>en-US-GuyNeural</span>
+      </button>
+    </div>
+
+    <p class="label" style="margin-top:18px">읽을 문장</p>
+    <textarea id="text" maxlength="500" placeholder="여기에 문장을 입력하세요 (최대 500자)">안녕하세요! 저는 말문클릭의 하늘쌤이에요. 오늘도 즐겁게 한국어를 배워 볼까요?</textarea>
+    <div class="meta">
+      <span id="langHint">언어 자동 판별</span>
+      <span id="counter">0 / 500</span>
+    </div>
+
+    <div class="row">
+      <div>
+        <p class="label">성우 선택</p>
+        <select id="voice">
+          <optgroup label="한국어">
+            <option value="ko-KR-SunHiNeural" selected>선희 · 여성 (하늘 추천)</option>
+            <option value="ko-KR-InJoonNeural">인준 · 남성 (인준 추천)</option>
+            <option value="ko-KR-HyunsuMultilingualNeural">현수 · 남성 (한/영 혼용)</option>
+            <option value="ko-KR-JiMinNeural">지민 · 여성 (낭독체)</option>
+            <option value="ko-KR-SeoHyeonNeural">서현 · 여성 (대화체)</option>
+            <option value="ko-KR-BongJinNeural">봉진 · 남성 (차분)</option>
+          </optgroup>
+          <optgroup label="English">
+            <option value="en-US-AvaMultilingualNeural">Ava · Female (multilingual)</option>
+            <option value="en-US-GuyNeural">Guy · Male</option>
+            <option value="en-US-JennyNeural">Jenny · Female</option>
+            <option value="en-US-EmmaMultilingualNeural">Emma · Female (multilingual)</option>
+            <option value="en-US-AndrewMultilingualNeural">Andrew · Male (multilingual)</option>
+            <option value="en-GB-SoniaNeural">Sonia · Female (UK)</option>
+          </optgroup>
+        </select>
+      </div>
+      <div>
+        <p class="label">속도</p>
+        <select id="rate">
+          <option value="-20%">느리게 -20%</option>
+          <option value="-10%">조금 느리게 -10%</option>
+          <option value="+0%" selected>보통</option>
+          <option value="+10%">조금 빠르게 +10%</option>
+          <option value="+20%">빠르게 +20%</option>
+        </select>
+      </div>
+    </div>
+
+    <button class="play" id="play">▶️ 성우 목소리 듣기</button>
+    <div class="status" id="status">문장과 성우를 고른 뒤 버튼을 누르면 바로 재생됩니다.</div>
+    <audio id="audio" controls></audio>
+  </div>
+
+  <div class="card">
+    <p class="label">개발자용 API 주소</p>
+    <div class="code">
+      <h2>GET — audio/mpeg 반환</h2>
+      <span id="apiUrl">/api/tts</span>
+      <br><button class="copy" id="copy">API 주소 복사</button>
+    </div>
+  </div>
+
+  <footer>
+    Edge-TTS · Vercel 무료 배포 · CORS 전체 허용<br>
+    <a href="https://github.com/henry88587113-tech/younggo-voice-api">github.com/henry88587113-tech/younggo-voice-api</a>
+  </footer>
+</div>
+
+<script>
+(function () {
+  var textEl = document.getElementById('text');
+  var voiceEl = document.getElementById('voice');
+  var rateEl = document.getElementById('rate');
+  var playEl = document.getElementById('play');
+  var audioEl = document.getElementById('audio');
+  var statusEl = document.getElementById('status');
+  var counterEl = document.getElementById('counter');
+  var langHintEl = document.getElementById('langHint');
+  var apiUrlEl = document.getElementById('apiUrl');
+  var currentUrl = '';
+
+  function isKo(t) { return /[\uac00-\ud7a3]/.test(t); }
+  function langOf(t) { return isKo(t) ? 'ko' : 'en'; }
+
+  function buildUrl() {
+    var text = textEl.value.trim();
+    if (!text) return null;
+    var voice = voiceEl.value;
+    var lang = voice.indexOf('ko-') === 0 ? 'ko' : 'en';
+    return '/api/tts?text=' + encodeURIComponent(text) +
+           '&voice=' + encodeURIComponent(voice) +
+           '&lang=' + lang +
+           '&rate=' + encodeURIComponent(rateEl.value);
+  }
+
+  function refresh() {
+    var text = textEl.value.trim();
+    counterEl.textContent = textEl.value.length + ' / 500';
+    langHintEl.textContent = text ? (isKo(text) ? '한국어로 인식' : 'English detected') : '언어 자동 판별';
+    var url = buildUrl();
+    apiUrlEl.textContent = url ? (location.origin + url) : (location.origin + '/api/tts?text=...&voice=...&rate=+0%');
+  }
+
+  function setStatus(msg, isErr) {
+    statusEl.textContent = msg;
+    statusEl.className = 'status' + (isErr ? ' err' : '');
+  }
+
+  var busy = false;
+  async function play() {
+    if (busy) return;
+    var url = buildUrl();
+    if (!url) { setStatus('읽을 문장을 먼저 입력해 주세요.', true); return; }
+    busy = true;
+    playEl.disabled = true;
+    playEl.textContent = '🎧 생성 중…';
+    setStatus('성우 목소리를 만드는 중입니다… (보통 1~3초)');
+    var started = Date.now();
+    try {
+      var res = await fetch(url);
+      var type = res.headers.get('content-type') || '';
+      if (!res.ok || type.indexOf('audio') === -1) {
+        var detail = '';
+        try { detail = (await res.json()).message || ''; } catch (e) { detail = await res.text(); }
+        throw new Error(detail || ('HTTP ' + res.status));
+      }
+      var blob = await res.blob();
+      var secs = ((Date.now() - started) / 1000).toFixed(1);
+      if (audioEl.src) URL.revokeObjectURL(audioEl.src);
+      audioEl.src = URL.createObjectURL(blob);
+      audioEl.classList.add('on');
+      await audioEl.play().catch(function () {});
+      setStatus('✅ 완성 · ' + secs + '초 · ' + Math.round(blob.size / 1024) + 'KB MP3');
+    } catch (err) {
+      setStatus('음성을 만들지 못했습니다: ' + err.message, true);
+    } finally {
+      busy = false;
+      playEl.disabled = false;
+      playEl.textContent = '▶️ 성우 목소리 듣기';
+    }
+  }
+
+  playEl.addEventListener('click', play);
+  textEl.addEventListener('input', refresh);
+  voiceEl.addEventListener('change', refresh);
+  rateEl.addEventListener('change', refresh);
+
+  Array.prototype.forEach.call(document.querySelectorAll('.sample'), function (btn) {
+    btn.addEventListener('click', function () {
+      textEl.value = btn.getAttribute('data-text');
+      voiceEl.value = btn.getAttribute('data-voice');
+      refresh();
+      play();
+    });
+  });
+
+  document.getElementById('copy').addEventListener('click', async function () {
+    var url = buildUrl() || (location.origin + '/api/tts');
+    try {
+      await navigator.clipboard.writeText(url);
+      setStatus('API 주소를 복사했습니다.');
+    } catch (e) {
+      setStatus(url, false);
+    }
+  });
+
+  audioEl.addEventListener('error', function () { setStatus('재생 오류가 났습니다. 다시 눌러 주세요.', true); });
+
+  refresh();
+})();
+</script>
+</body>
+</html>

@@ -186,7 +186,8 @@
     <div class="code">
       <h2>GET — audio/mpeg 반환</h2>
       <span id="apiUrl">/api/tts</span>
-      <br><button class="copy" id="copy">API 주소 복사</button>
+      <div style="margin-top:8px;color:var(--tx-dim);font-size:11px">표시는 읽기 쉽게 한 것이고, 실제 요청은 URL 인코딩됩니다. 복사 버튼은 지금 설정 그대로의 실제 주소를 복사합니다.</div>
+      <button class="copy" id="copy">API 주소 복사</button>
     </div>
   </div>
 
@@ -227,8 +228,10 @@
     var text = textEl.value.trim();
     counterEl.textContent = textEl.value.length + ' / 500';
     langHintEl.textContent = text ? (isKo(text) ? '한국어로 인식' : 'English detected') : '언어 자동 판별';
-    var url = buildUrl();
-    apiUrlEl.textContent = url ? (location.origin + url) : (location.origin + '/api/tts?text=...&voice=...&rate=+0%');
+    var t = text || '안녕하세요';
+    var shown = t.length > 20 ? t.slice(0, 20) + '…' : t;
+    apiUrlEl.textContent = location.origin + '/api/tts?text=' + shown +
+      '&voice=' + voiceEl.value + '&rate=' + rateEl.value;
   }
 
   function setStatus(msg, isErr) {
@@ -295,6 +298,8 @@
   });
 
   audioEl.addEventListener('error', function () { setStatus('재생 오류가 났습니다. 다시 눌러 주세요.', true); });
+
+  // 실제로는 요청을 보낼 때마다 URL 인코딩된 주소를 사용합니다.
 
   refresh();
 })();

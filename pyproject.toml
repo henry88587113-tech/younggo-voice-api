@@ -1,0 +1,10 @@
+[project]
+name = "younggo-voice-api"
+version = "1.0.0"
+requires-python = ">=3.11"
+dependencies = [
+    "edge-tts==7.4.2",
+]
+
+[tool.vercel]
+entrypoint = "api.tts:handler"

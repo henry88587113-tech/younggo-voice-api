@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>영고 LLM 라우터 · Free/Paid 2트랙 테스트</title>
+<meta name="description" content="영고·말문클릭·플레이온 AI 아바타 대화용 Free/Paid 2트랙 LLM 라우터 테스트 콘솔" />
+<style>
+  :root{
+    --bg:#0b1020; --panel:rgba(255,255,255,.055); --panel-2:rgba(255,255,255,.09);
+    --line:rgba(255,255,255,.12); --tx:#eef2ff; --tx-dim:#9aa5c3;
+    --accent:#5b8cff; --accent-2:#7de2c3; --warn:#ffcf70; --danger:#ff7b8a;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;min-height:100%}
+  body{
+    background:
+      radial-gradient(1000px 600px at 12% -10%, #1b2a6b 0%, transparent 60%),
+      radial-gradient(900px 500px at 92% 8%, #124a4a 0%, transparent 55%),
+      var(--bg);
+    color:var(--tx);
+    font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    -webkit-font-smoothing:antialiased;
+    display:flex;justify-content:center;padding:24px 14px 64px;
+  }
+  .wrap{width:100%;max-width:720px}
+  header{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+  .logo{width:44px;height:44px;border-radius:13px;background:linear-gradient(135deg,var(--accent),var(--accent-2));
+    display:grid;place-items:center;font-size:22px;flex:0 0 auto;box-shadow:0 8px 24px rgba(91,140,255,.35)}
+  h1{font-size:20px;margin:0;letter-spacing:-.3px}
+  .sub{color:var(--tx-dim);font-size:13px;margin:4px 0 0;line-height:1.5}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:18px;
+    backdrop-filter:blur(14px);box-shadow:0 20px 60px rgba(0,0,0,.35)}
+  .card + .card{margin-top:14px}
+  .row{display:flex;gap:8px;flex-wrap:wrap}
+  .row + .row{margin-top:10px}
+  label.f{flex:1 1 140px;min-width:0}
+  .label{font-size:12px;color:var(--tx-dim);font-weight:600;margin:0 0 6px;display:block}
+  select,input,textarea{
+    width:100%;background:var(--panel-2);border:1px solid var(--line);color:var(--tx);
+    border-radius:12px;padding:11px 12px;font:inherit;font-size:14px;outline:none;
+  }
+  select:focus,input:focus,textarea:focus{border-color:rgba(125,226,195,.55)}
+  .btn{
+    border:0;border-radius:12px;padding:12px 16px;font:inherit;font-weight:700;font-size:14px;
+    background:linear-gradient(135deg,var(--accent),#7aa6ff);color:#fff;cursor:pointer;
+    box-shadow:0 8px 22px rgba(91,140,255,.35);
+  }
+  .btn:disabled{opacity:.55;cursor:default;box-shadow:none}
+  .btn.ghost{background:var(--panel-2);border:1px solid var(--line);color:var(--tx);box-shadow:none;font-weight:600}
+  .badge{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700;
+    padding:4px 9px;border-radius:999px;background:rgba(125,226,195,.14);color:var(--accent-2);
+    border:1px solid rgba(125,226,195,.3)}
+  .badge.fallback{background:rgba(255,207,112,.14);color:var(--warn);border-color:rgba(255,207,112,.35)}
+  .badge.bad{background:rgba(255,123,138,.14);color:var(--danger);border-color:rgba(255,123,138,.35)}
+  .badge.grey{background:var(--panel-2);color:var(--tx-dim);border-color:var(--line)}
+  .meta{display:flex;gap:7px;flex-wrap:wrap;margin:0 0 12px}
+  .turn{padding:12px 13px;border-radius:14px;background:var(--panel-2);border:1px solid var(--line);margin-bottom:10px}
+  .turn .who{font-size:11.5px;font-weight:700;color:var(--tx-dim);margin-bottom:5px;letter-spacing:.2px}
+  .turn.me{background:rgba(91,140,255,.12);border-color:rgba(91,140,255,.3)}
+  .turn .en{font-size:15px;line-height:1.5}
+  .turn .ko{font-size:13.5px;color:var(--tx-dim);margin-top:6px;line-height:1.5}
+  .fix{margin-top:9px;padding-top:9px;border-top:1px dashed var(--line);font-size:13px;line-height:1.55}
+  .fix .x{color:var(--danger);text-decoration:line-through}
+  .fix .o{color:var(--accent-2);font-weight:700}
+  .fix .why{color:var(--tx-dim);font-size:12.5px;display:block;margin-top:3px}
+  .tip{font-size:12.5px;color:var(--warn);margin-top:8px}
+  .next{font-size:13px;color:var(--accent-2);margin-top:8px}
+  .chat{max-height:52vh;overflow:auto;margin-bottom:12px}
+  .empty{color:var(--tx-dim);font-size:13.5px;line-height:1.6;padding:6px 2px 12px}
+  .foot{margin-top:14px;font-size:12px;color:var(--tx-dim);line-height:1.6}
+  code{background:rgba(255,255,255,.08);padding:1px 5px;border-radius:5px;font-size:12px}
+  a{color:var(--accent-2)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo">🤖</div>
+    <div>
+      <h1>LLM 라우터 테스트 · 무료/유료 2트랙</h1>
+      <p class="sub">영고 · 말문클릭 · 플레이온 AI 아바타 대화가 쓰는 <code>/api/tutor</code> 를 여기서 바로 확인할 수 있어요.</p>
+    </div>
+  </header>
+
+  <div class="card">
+    <div class="row">
+      <label class="f"><span class="label">사이트</span>
+        <select id="site">
+          <option value="younggo">영고 (영어 아바타 Ava)</option>
+          <option value="malmun">말문클릭 (한국어 아바타 하늘)</option>
+          <option value="playon">플레이온 (학원 튜터)</option>
+        </select>
+      </label>
+      <label class="f"><span class="label">트랙</span>
+        <select id="tier">
+          <option value="free">무료 (Groq → Gemini 자동 백업)</option>
+          <option value="paid">유료 (전용 키 · 없으면 무료로 폴백)</option>
+        </select>
+      </label>
+    </div>
+    <div class="row">
+      <label class="f"><span class="label">학습자 언어</span>
+        <select id="lang"><option value="en">영어</option><option value="ko">한국어</option></select>
+      </label>
+      <label class="f"><span class="label">토큰 상한</span>
+        <input id="maxTokens" type="number" min="64" max="800" value="450" />
+      </label>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn ghost" id="reset" type="button">대화 초기화</button>
+      <button class="btn ghost" id="info" type="button">서버 상태 보기</button>
+    </div>
+    <div class="meta" id="meta" style="margin-top:12px">
+      <span class="badge grey">아직 호출 전</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="chat" id="chat">
+      <div class="empty">학습자 말을 넣고 <b>보내기</b>를 누르면 아바타 답변·교정·팁·다음 질문이 한 번에 나와요.<br />
+        예) <code>I go to school yesterday.</code> · <code>어제 학교에 갔어요.</code></div>
+    </div>
+    <div class="row">
+      <label class="f" style="flex:1 1 100%">
+        <span class="label">학습자가 한 말</span>
+        <textarea id="input" rows="2" placeholder="I go to school yesterday."></textarea>
+      </label>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button class="btn" id="send" type="button" style="flex:1">보내기</button>
+    </div>
+    <div class="foot" id="foot">요청은 <code>/api/tutor</code> 로만 가고, API 키는 서버(Vercel)에만 있어요. 브라우저에는 키가 내려오지 않습니다.</div>
+  </div>
+</div>
+
+<script>
+const API = location.origin + '/api/tutor';
+const $ = (id) => document.getElementById(id);
+let history = [];
+
+function esc(s){ return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+function addTurn(role, text){
+  const box = document.createElement('div');
+  box.className = 'turn' + (role === 'me' ? ' me' : '');
+  box.innerHTML = `<div class="who">${role === 'me' ? '학습자' : '아바타'}</div><div class="en">${esc(text)}</div>`;
+  $('chat').appendChild(box);
+  $('chat').scrollTop = $('chat').scrollHeight;
+  if ($('chat').querySelector('.empty')) $('chat').querySelector('.empty').remove();
+  return box;
+}
+
+function correctionHtml(c){
+  if (!c) return '';
+  const issues = Array.isArray(c.issues) ? c.issues : [];
+  if (!issues.length && !c.corrected) return '';
+  const lines = issues.map(i =>
+    `<div><span class="x">${esc(i.from || '')}</span> → <span class="o">${esc(i.to || '')}</span>
+      ${i.why ? `<span class="why">${esc(i.why)}</span>` : ''}</div>`).join('');
+  const full = c.corrected ? `<div style="margin-top:4px">고친 문장: <b>${esc(c.corrected)}</b></div>` : '';
+  return `<div class="fix">${lines}${full}</div>`;
+}
+
+async function send(){
+  const text = $('input').value.trim();
+  if (!text) return;
+  $('input').value = '';
+  addTurn('me', text);
+  const thinking = addTurn('tutor', '…');
+  $('send').disabled = true;
+  const started = performance.now();
+  try {
+    const res = await fetch(API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        site: $('site').value,
+        tier: $('tier').value,
+        lang: $('lang').value,
+        maxTokens: Number($('maxTokens').value) || 450,
+        messages: history.concat([{ role: 'user', content: text }]),
+      }),
+    });
+    const data = await res.json();
+    const ms = Math.round(performance.now() - started);
+    thinking.remove();
+    if (!data.ok) {
+      const box = addTurn('tutor', '지금은 아바타가 답하지 못했어요. 화면은 내장 엔진으로 이어 가세요.');
+      box.insertAdjacentHTML('beforeend',
+        `<div class="tip">이유: ${esc(data.error?.message || data.error?.code || '알 수 없음')}</div>`);
+    } else {
+      const box = addTurn('tutor', data.reply);
+      box.insertAdjacentHTML('beforeend',
+        correctionHtml(data.correction) +
+        (data.tip ? `<div class="tip">💡 ${esc(data.tip)}</div>` : '') +
+        (data.nextQuestion ? `<div class="next">➡️ ${esc(data.nextQuestion)}</div>` : ''));
+      history.push({ role: 'user', content: text }, { role: 'assistant', content: data.reply });
+      if (history.length > 12) history = history.slice(-12);
+    }
+    const cls = !data.ok ? 'bad' : (data.fallback ? 'fallback' : '');
+    $('meta').innerHTML =
+      `<span class="badge ${cls}">${data.ok ? (data.fallback ? '백업 제공자' : '정상') : '실패'} · ${esc(data.provider)}</span>` +
+      `<span class="badge grey">모델 ${esc(data.model || '-')}</span>` +
+      `<span class="badge grey">트랙 ${esc(data.tier_used || data.tier || '-')}</span>` +
+      `<span class="badge grey">${ms}ms · 서버 ${esc(data.latency_ms ?? '-')}ms</span>` +
+      (Array.isArray(data.attempts) ? data.attempts.map(a =>
+        `<span class="badge ${a.status === 200 ? 'grey' : 'bad'}">${esc(a.provider)} ${a.status}${a.ms ? ' · ' + a.ms + 'ms' : ''}</span>`).join('') : '');
+  } catch (err) {
+    thinking.remove();
+    addTurn('tutor', '네트워크 오류: ' + err.message);
+    $('meta').innerHTML = '<span class="badge bad">요청 실패</span>';
+  } finally {
+    $('send').disabled = false;
+    $('input').focus();
+  }
+}
+
+$('send').addEventListener('click', send);
+$('input').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); }
+});
+$('reset').addEventListener('click', () => {
+  history = [];
+  $('chat').innerHTML = '<div class="empty">대화를 비웠어요. 다시 시작해 보세요.</div>';
+  $('meta').innerHTML = '<span class="badge grey">아직 호출 전</span>';
+});
+$('info').addEventListener('click', async () => {
+  const res = await fetch(API);
+  const data = await res.json();
+  const free = (data.tracks?.free || []).join(' → ') || '없음';
+  const paid = (data.tracks?.paid || []).join(' → ') || '없음(무료로 폴백)';
+  $('meta').innerHTML =
+    `<span class="badge">무료: ${esc(free)}</span><span class="badge grey">유료: ${esc(paid)}</span>` +
+    Object.entries(data.providers || {}).filter(([k]) => k.endsWith('_free') || k.endsWith('_paid'))
+      .map(([k, v]) => `<span class="badge ${v ? 'grey' : 'bad'}">${esc(k)} ${v ? 'ON' : 'OFF'}</span>`).join('');
+});
+</script>
+</body>
+</html>

@@ -1,8 +1,12 @@
 # 🎙️ younggo-voice-api
 
-영고 · 말문클릭 · 플레이온 AI 아바타용 **성우급 자연스러운 무료 음성 합성 API**입니다.
+영고 · 말문클릭 · 플레이온 AI 아바타용 **성우급 자연스러운 무료 음성 합성 API**(`/api/tts`)와
+**무료/유료 2트랙 LLM 라우터**(`/api/tutor`)입니다.
 [Edge-TTS](https://github.com/rany2/edge-tts)(Microsoft Edge 읽기 엔진)를 **Vercel 서버리스 함수**로 감싸서,
-API 키도, 사용료도 없이 한국어·영어 음성을 MP3로 돌려줍니다.
+음성은 API 키도 사용료도 없이 한국어·영어 MP3로 돌려주고, LLM은 서버에 둔 키로만 불러 브라우저에 키가 내려가지 않습니다.
+
+- 음성 테스트 콘솔: `/`
+- AI 대화(LLM) 테스트 콘솔: `/tutor.html`
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/henry88587113-tech/younggo-voice-api)
 
@@ -93,7 +97,138 @@ r.raise_for_status()
 open("notice.mp3", "wb").write(r.content)   # audio/mpeg
 ```
 
-## 4. 성우(보이스) 목록
+## 4. AI 대화 LLM 라우터 `/api/tutor` · 무료/유료 2트랙
+
+영고 · 말문클릭 · 플레이온의 AI 아바타 대화가 **브라우저에 키를 두지 않고** 이 서버를 통해 LLM을 부릅니다.
+
+- **무료 트랙(테스트·5회 체험)**: `Groq 무료(gpt-oss-120b)` → `Groq 무료 백업(gpt-oss-20b)` → `Gemini 무료(gemini-3.5-flash-lite)` → (키가 있으면) `OpenRouter 무료`
+  429(한도 초과)·5xx·타임아웃이면 **다음 제공자로 자동 백업**하고, 전부 실패하면 `fallback: true` 로 돌려줘 화면이 멈추지 않습니다.
+- **유료 트랙(유료 회원)**: `GEMINI_PAID_KEY` → `GROQ_PAID_KEY` 우선. **유료 키가 아직 없으면 무료 트랙으로 안전 폴백**합니다(요금 폭탄 방지).
+
+### 요청
+
+```http
+POST /api/tutor
+Content-Type: application/json
+
+{
+  "site": "younggo",              // younggo | malmun | playon
+  "tier": "free",                 // free | paid
+  "lang": "en",                   // en | ko
+  "messages": [
+    { "role": "user", "content": "I go to school yesterday." }
+  ],
+  "systemPrompt": "…",            // 선택 · 사이트가 직접 만든 지시문(없으면 사이트 기본 지시문)
+  "outputMode": "canonical",      // canonical(기본) | raw
+  "maxTokens": 450                // 선택 · 최대 800
+}
+```
+
+`messages` 대신 기존 형식도 그대로 받습니다: `{ "history": [{ "role": "student", "text": "…" }], "studentText": "…" }`
+
+### 응답 (200 · 실패해도 같은 모양)
+
+```json
+{
+  "ok": true,
+  "tier": "free",
+  "tier_used": "free",
+  "provider": "groq",
+  "model": "openai/gpt-oss-120b",
+  "reply": "Almost! Let's fix the tense.",
+  "correction": {
+    "original": "I go to school yesterday.",
+    "corrected": "I went to school yesterday.",
+    "issues": [{ "from": "go", "to": "went", "why": "어제 일이니까 과거형 went를 써요." }],
+    "hasIssues": true
+  },
+  "tip": "yesterday가 있으면 동사는 과거형!",
+  "nextQuestion": "What did you do at school yesterday?",
+  "fallback": false,
+  "degraded": false,
+  "latency_ms": 720,
+  "attempts": [{ "provider": "groq", "model": "openai/gpt-oss-120b", "status": 200, "ms": 700 }],
+  "usage": { "prompt_tokens": 120, "completion_tokens": 90 },
+  "site": "younggo",
+  "lang": "en",
+  "extra": { "reply_ko": "…", "chips": ["…"] }
+}
+```
+
+| 필드 | 뜻 |
+|---|---|
+| `ok` | 답을 받았는지. `false` 면 사이트는 내장 엔진으로 이어 가면 됩니다. |
+| `fallback` | 1순위가 아니라 **백업 제공자**가 답했는지(`true`), 또는 전부 실패(`true` + `ok:false`) |
+| `degraded` | 모든 제공자가 실패했는지 |
+| `attempts` | 시도한 제공자별 결과(상태·소요 ms) — 왜 백업으로 갔는지 그대로 보입니다 |
+| `extra` | 사이트가 자체 규격을 쓸 때의 추가 필드(`reply_ko`, `chips` 등) |
+
+`GET /api/tutor` 는 키 값 없이 **설정 상태와 트랙 순서**를 알려 줍니다(배포 확인용).
+
+```bash
+curl -s https://younggo-voice-api.vercel.app/api/tutor | jq .tracks,.providers
+
+curl -s https://younggo-voice-api.vercel.app/api/tutor \
+  -H 'Content-Type: application/json' \
+  -d '{"site":"younggo","tier":"free","lang":"en","messages":[{"role":"user","content":"I go to school yesterday."}]}'
+```
+
+실측(2026-12-16, 무료 트랙): 첫 응답 **0.68~0.93초**, `provider: groq`, `model: openai/gpt-oss-120b`.
+
+### 환경변수 (Vercel → Settings → Environment Variables)
+
+키는 **서버에만** 두고 소스·번들·응답에 넣지 않습니다.
+
+| 이름 | 필수 | 설명 |
+|---|---|---|
+| `GROQ_FREE_API_KEY` | 무료 트랙 | [console.groq.com](https://console.groq.com/keys) 에서 무료 발급 |
+| `GEMINI_FREE_KEY` | 무료 백업 | Google AI Studio 무료 키 (`GEMINI_FREE_LIVE_KEY` 라는 이름도 인식) |
+| `OPENROUTER_FREE_KEY` | 선택 | 있으면 `:free` 모델을 마지막 백업으로 추가 |
+| `GEMINI_PAID_KEY` | 유료 트랙 | 유료 회원용 Gemini 키 |
+| `GROQ_PAID_KEY` | 유료 트랙 | 유료 회원용 Groq 키 |
+| `GROQ_FREE_MODEL` / `GROQ_FREE_MODEL_BACKUP` | 선택 | 기본 `openai/gpt-oss-120b` / `openai/gpt-oss-20b` |
+| `GEMINI_FREE_MODEL` / `GEMINI_PAID_MODEL` | 선택 | 기본 `gemini-3.5-flash-lite` / `gemini-3.8-flash` |
+
+> ⚠️ `llama-3.3-70b-versatile` 은 Groq에서 **은퇴**했습니다(2026-12-16 확인). Groq 무료 채팅 모델은
+> `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`, `allam-2-7b` 입니다.
+> gpt-oss 계열은 추론 토큰이 `max_tokens` 를 잡아먹어 JSON이 잘리므로 서버가 `reasoning_effort: low` 를 함께 보냅니다.
+
+### 사이트에서 부르는 법 (기존 Gemini 직접 호출 → 서버 경유)
+
+기존 `geminiTutor.js` 처럼 **사이트가 자기 지시문·JSON 규격을 그대로 쓰고 싶으면** `outputMode: "raw"` 로 보내고
+받은 `data` 를 지금 정규화 함수에 그대로 넘기면 됩니다(지시문을 서버가 건드리지 않음).
+
+```js
+// src/lib/tutorApi.js 예시 — 키 없이 서버로만 호출
+const TUTOR_API = 'https://younggo-voice-api.vercel.app/api/tutor';
+
+export async function requestTutor({ site, tier, lang, history, studentText, systemPrompt }) {
+  const messages = (history || []).slice(-10).map((m) => ({
+    role: m.role === 'student' ? 'user' : 'assistant',
+    content: String(m.text || '').slice(0, 800),
+  }));
+  const res = await fetch(TUTOR_API, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ site, tier, lang, messages, systemPrompt, outputMode: 'raw', maxTokens: 520 }),
+  });
+  const data = await res.json();
+  if (!data.ok) return { ok: false, reason: data.error?.code || 'fallback', message: data.error?.message };
+  return { ok: true, provider: data.provider, model: data.model, fallback: data.fallback, ...data.data };
+}
+```
+
+- 응답 규격을 서버 표준(`reply` / `correction` / `tip` / `nextQuestion`)으로 통일해도 되면 `outputMode` 를 빼면 됩니다.
+- 무료 5회 체험은 지금처럼 **사이트에서** 세고, 5회를 넘기면 `tier: 'paid'` 로 보내면 됩니다(유료 키가 없으면 자동으로 무료 트랙).
+
+### 안전장치
+
+- 요청당 토큰 상한 `max_tokens 450`(최대 800), 제공자 1곳당 6초·전체 9초 예산 → 통화가 길게 멈추지 않습니다.
+- CORS `Access-Control-Allow-Origin: *`, `OPTIONS` 프리플라이트 200.
+- 본문 200KB 제한, 잘못된 JSON은 `400 bad_json`.
+- 서버는 어떤 응답에도 키 값을 담지 않습니다.
+
+## 5. 성우(보이스) 목록
 
 | 언어 | voice | 이름 · 성별 | 추천 용도 |
 |---|---|---|---|
@@ -113,7 +248,7 @@ open("notice.mp3", "wb").write(r.content)   # audio/mpeg
 Edge-TTS의 다른 보이스도 `voice` 값만 바꾸면 사용할 수 있습니다(형식: `ko-KR-SunHiNeural`).
 전체 목록은 `edge-tts --list-voices`로 확인할 수 있습니다.
 
-## 5. 로컬에서 실행
+## 6. 로컬에서 실행
 
 ```bash
 pip install -r requirements.txt
@@ -123,20 +258,35 @@ python dev.py 9000       # 포트 지정
 
 `dev.py`는 Vercel 없이 `api/tts.py`(실제 배포되는 함수 그대로)와 `public/`을 함께 띄웁니다.
 
-## 6. 프로젝트 구조
+## 7. 프로젝트 구조
 
 ```
 younggo-voice-api/
 ├─ api/
-│  └─ tts.py            # Vercel 서버리스 함수 (BaseHTTPRequestHandler)
+│  ├─ app.py            # Vercel 엔트리포인트 — 경로를 tts/tutor 로 나눔
+│  ├─ tts.py            # 성우 음성 합성 함수 (/api/tts)
+│  └─ tutor.py          # Free/Paid 2트랙 LLM 라우터 (/api/tutor)
 ├─ public/
-│  └─ index.html        # 브라우저 테스트 콘솔
-├─ vercel.json          # /api/tts → api/tts.py, / → index.html
+│  ├─ index.html        # 음성 테스트 콘솔
+│  └─ tutor.html        # AI 대화(LLM) 테스트 콘솔
+├─ tests/
+│  └─ test_tutor.py     # 라우터 단위 테스트(모의 응답·폴백 체인 20개)
+├─ vercel.json          # / → index.html
+├─ pyproject.toml       # [tool.vercel] entrypoint = "api.app:handler"
 ├─ requirements.txt     # edge-tts==7.4.2
 └─ dev.py               # 로컬 미리보기 서버
 ```
 
-## 7. 참고
+### 테스트
+
+```bash
+python3 -m unittest discover -s tests -v   # 20개 · 실제 API 호출 없음
+```
+
+`GROQ_FREE_API_KEY` · `GEMINI_FREE_KEY` 를 환경변수로 두고 `python3 dev.py` 로 띄우면
+`http://localhost:8000/tutor.html` 에서 실제 대화까지 확인할 수 있습니다.
+
+## 8. 참고
 
 - 음성 합성은 Microsoft Edge 읽기 엔진을 사용합니다. 개인·교육용으로는 무료로 쓰기 좋지만,
   대량 트래픽이나 상업적 대규모 사용은 Microsoft 약관과 Edge-TTS의 변경에 따라 달라질 수 있습니다.

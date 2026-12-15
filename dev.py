@@ -3,7 +3,7 @@
     python dev.py            → http://localhost:8000
     python dev.py 9000       → 포트 지정
 
-/api/tts 는 실제 Vercel 함수(api/tts.py)를 그대로 사용하고,
+/api/tts · /api/tutor 는 실제 Vercel 함수(api/tts.py · api/tutor.py)를 그대로 사용하고,
 나머지 경로는 public/ 폴더의 파일을 서빙합니다.
 """
 
@@ -13,13 +13,23 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
 from api.tts import handler as TTSHandler
+from api.tutor import handler as TutorHandler
 
 
 class DevHandler(TTSHandler, SimpleHTTPRequestHandler):
     def do_GET(self):  # noqa: N802
-        if urlparse(self.path).path in ("/api/tts", "/api/tts.py"):
+        path = urlparse(self.path).path
+        if path in ("/api/tts", "/api/tts.py"):
             return TTSHandler.do_GET(self)
+        if path in ("/api/tutor", "/api/tutor.py"):
+            return TutorHandler.do_GET(self)
         return SimpleHTTPRequestHandler.do_GET(self)
+
+    def do_POST(self):  # noqa: N802
+        path = urlparse(self.path).path
+        if path in ("/api/tutor", "/api/tutor.py"):
+            return TutorHandler.do_POST(self)
+        return SimpleHTTPRequestHandler.do_POST(self)
 
     def do_OPTIONS(self):  # noqa: N802
         return TTSHandler.do_OPTIONS(self)

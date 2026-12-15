@@ -1,6 +1,7 @@
 {
   "rewrites": [
     { "source": "/api/tts", "destination": "/api/tts.py" },
+    { "source": "/api/tutor", "destination": "/api/tutor.py" },
     { "source": "/", "destination": "/index.html" }
   ]
 }

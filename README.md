@@ -175,6 +175,18 @@ curl -s https://younggo-voice-api.vercel.app/api/tutor \
 
 실측(2026-12-16, 무료 트랙): 첫 응답 **0.68~0.93초**, `provider: groq`, `model: openai/gpt-oss-120b`.
 
+### 무료 한도 (2026-12-16 실측 · Groq 공식 문서)
+
+| 제공자 | 무료 한도 | 비고 |
+|---|---|---|
+| Groq `openai/gpt-oss-120b` | **10 RPM · 100 RPD** · 8K TPM · 200K TPD | 응답 0.3~0.9초, 가장 빠름 |
+| Groq `openai/gpt-oss-20b` | 10 RPM · 100 RPD · 8K TPM · 200K TPD | 1순위가 막힐 때 같은 키로 백업 |
+| Gemini `gemini-3.5-flash-lite` | 하루 500회 | 503(혼잡)·13초 지연이 종종 있음 → 그래서 Groq이 1순위 |
+
+즉 무료 트랙으로 **하루 대략 200~700턴**입니다(요청 1턴 ≈ 1,000토큰). 5회 체험·소규모 테스트에는 충분하지만
+학원 규모로 쓰려면 유료 키(`GEMINI_PAID_KEY`/`GROQ_PAID_KEY`)를 넣어 `tier: "paid"` 로 보내야 합니다.
+한도 값은 Vercel 환경변수가 아니라 각 콘솔의 요금제에서 바뀌므로, 늘리려면 Groq/Google 콘솔에서 플랜을 올립니다.
+
 ### 환경변수 (Vercel → Settings → Environment Variables)
 
 키는 **서버에만** 두고 소스·번들·응답에 넣지 않습니다.

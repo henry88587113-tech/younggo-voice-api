@@ -157,7 +157,10 @@ class FreeTrackTests(unittest.TestCase):
         self.assertEqual(res["provider"], "none")
         self.assertEqual(res["reply"], "")
         self.assertEqual(res["error"]["code"], "all_providers_failed")
-        self.assertEqual(len(res["attempts"]), 3)
+        # groq(120b) → groq(20b) → gemini(1차) → gemini(재시도) : 마지막 제공자만 한 번 더 시도
+        self.assertEqual(len(res["attempts"]), 4)
+        self.assertEqual(res["attempts"][0]["provider"], "groq")
+        self.assertTrue(res["attempts"][-1].get("retry"))
 
     def test_no_keys_configured_reports_no_provider(self):
         def transport(url, payload, headers, timeout):
@@ -211,6 +214,44 @@ class PaidTrackTests(unittest.TestCase):
         self.assertFalse(res["ok"])
         self.assertEqual(res["tier_used"], "paid")
         self.assertEqual({a["provider"] for a in res["attempts"]}, {"gemini"})
+
+
+class LastProviderRetryTests(unittest.TestCase):
+    def test_last_provider_is_retried_once_on_503(self):
+        calls = []
+
+        def transport(url, payload, headers, timeout):
+            calls.append(payload.get("model") or "gemini")
+            if "generativelanguage" in url and len(calls) == 3:
+                return 503, {"error": {"message": "high demand"}}, "503"
+            if "generativelanguage" in url:
+                return 200, gemini_body(), ""
+            return 429, {"error": {"message": "rate limit"}}, "429"
+
+        with free_env(), clear_paid_env():
+            res = tutor.run_tutor(PAYLOAD, transport=transport)
+
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["provider"], "gemini")
+        # gemini 503 → 재시도 성공이므로 fallback 은 True (첫 시도가 아님)
+        self.assertTrue(res["fallback"])
+        self.assertEqual([a["status"] for a in res["attempts"]], [429, 429, 503, 200])
+
+    def test_non_transient_error_moves_to_next_provider_without_retry(self):
+        calls = []
+
+        def transport(url, payload, headers, timeout):
+            if "api.groq.com" in url:
+                calls.append("groq")
+                return 401, {"error": {"message": "invalid api key"}}, "401"
+            calls.append("gemini")
+            return 200, gemini_body(), ""
+
+        with free_env(), clear_paid_env():
+            res = tutor.run_tutor(PAYLOAD, transport=transport)
+
+        self.assertEqual(calls, ["groq", "groq", "gemini"])
+        self.assertTrue(res["ok"])
 
 
 class NormalizationTests(unittest.TestCase):

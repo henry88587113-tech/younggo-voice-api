@@ -518,49 +518,61 @@ def run_tutor(payload: dict, transport=None) -> dict:
 
     attempts = []
     deadline = started + TOTAL_BUDGET_S
+    last_index = len(chain) - 1
     for idx, cfg in enumerate(chain):
-        remaining = deadline - time.time()
-        if remaining <= 0.8:
-            attempts.append({"provider": cfg["provider"], "model": cfg["model"],
-                             "status": 0, "error": "skipped_budget"})
-            continue
-        timeout = min(ATTEMPT_TIMEOUT_S, remaining)
-        t0 = time.time()
-        try:
-            out = call_provider(cfg, system, messages, max_tokens, temperature, timeout, transport)
-        except Exception as exc:  # noqa: BLE001
-            out = {"ok": False, "status": 0, "error": f"{type(exc).__name__}: {exc}"}
-        ms = int((time.time() - t0) * 1000)
+        # 마지막 제공자만 한 번 더 시도한다 — 여기서 실패하면 곧바로 내장 엔진 폴백이기 때문.
+        max_tries = 2 if idx == last_index else 1
+        for attempt_no in range(1, max_tries + 1):
+            remaining = deadline - time.time()
+            if remaining <= 0.8:
+                attempts.append({"provider": cfg["provider"], "model": cfg["model"],
+                                 "status": 0, "error": "skipped_budget"})
+                break
+            timeout = min(ATTEMPT_TIMEOUT_S, remaining)
+            t0 = time.time()
+            try:
+                out = call_provider(cfg, system, messages, max_tokens, temperature, timeout, transport)
+            except Exception as exc:  # noqa: BLE001
+                out = {"ok": False, "status": 0, "error": f"{type(exc).__name__}: {exc}"}
+            ms = int((time.time() - t0) * 1000)
 
-        if out.get("ok"):
-            norm = normalize_reply(out.get("text", ""), student_text)
-            result = dict(norm)
-            result.update({
-                "ok": True,
-                "tier": tier,
-                "tier_used": used_tier,
-                "provider": cfg["provider"],
-                "model": cfg["model"],
-                "fallback": idx > 0,
-                "degraded": False,
-                "latency_ms": int((time.time() - started) * 1000),
-                "attempts": attempts + [{"provider": cfg["provider"], "model": cfg["model"],
-                                         "status": out.get("status", 200), "ms": ms}],
-                "usage": out.get("usage") or {},
-                "site": site,
-                "lang": lang,
-            })
-            if output_mode == "raw":
-                result["data"] = parse_json_loose(out.get("text", "")) or {}
-            return result
+            if out.get("ok"):
+                norm = normalize_reply(out.get("text", ""), student_text)
+                result = dict(norm)
+                result.update({
+                    "ok": True,
+                    "tier": tier,
+                    "tier_used": used_tier,
+                    "provider": cfg["provider"],
+                    "model": cfg["model"],
+                    "fallback": idx > 0 or attempt_no > 1,
+                    "degraded": False,
+                    "latency_ms": int((time.time() - started) * 1000),
+                    "attempts": attempts + [{"provider": cfg["provider"], "model": cfg["model"],
+                                             "status": out.get("status", 200), "ms": ms}],
+                    "usage": out.get("usage") or {},
+                    "site": site,
+                    "lang": lang,
+                })
+                if output_mode == "raw":
+                    result["data"] = parse_json_loose(out.get("text", "")) or {}
+                return result
 
-        attempt = {"provider": cfg["provider"], "model": cfg["model"],
-                   "status": out.get("status", 0), "ms": ms, "error": str(out.get("error") or "")[:160]}
-        if out.get("detail"):
-            attempt["detail"] = out["detail"]
-        attempts.append(attempt)
-        logger.info("tutor provider failed: %s %s status=%s", cfg["provider"], cfg["model"], out.get("status"))
-        # 상태 코드가 재시도 대상이 아니어도(키 오류 등) 다음 제공자로 넘어간다 — 통화를 끊지 않는 게 우선.
+            attempt = {"provider": cfg["provider"], "model": cfg["model"],
+                       "status": out.get("status", 0), "ms": ms, "error": str(out.get("error") or "")[:160]}
+            if out.get("detail"):
+                attempt["detail"] = out["detail"]
+            if attempt_no > 1:
+                attempt["retry"] = True
+            attempts.append(attempt)
+            logger.info("tutor provider failed: %s %s status=%s", cfg["provider"], cfg["model"], out.get("status"))
+
+            # 재시도 대상(429·5xx·타임아웃)이고 시간이 남아 있으면 한 번 더, 아니면 다음 제공자로.
+            transient = out.get("status") in RETRY_STATUS or out.get("status") == 0
+            if attempt_no < max_tries and transient and (deadline - time.time()) > 1.5:
+                time.sleep(0.25)
+                continue
+            break
 
     result = empty_result(student_text)
     result.update({

@@ -38,7 +38,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler
 
 SERVICE_NAME = "younggo-voice-api"
-SERVICE_VERSION = "1.1.0"
+SERVICE_VERSION = "1.2.0"
 UA = "younggo-voice-api/1.1"
 
 MAX_MSG_CHARS = 1200
@@ -74,7 +74,7 @@ _BASE_JSON_CONTRACT = (
     '"corrected": the full natural sentence, "issues": [{"from": wrong fragment, '
     '"to": correct fragment, "why": one short sentence}]}\n'
     '  "tip": one short tip (may be "")\n'
-    '  "nextQuestion": exactly one short follow-up question\n'
+    '  "nextQuestion": one short follow-up question only when it naturally keeps the talk going (may be "")\n'
     "If the learner wrote no English (for an English lesson), set has_issues=false and issues=[] "
     "and warmly ask them to try in English."
 )
@@ -85,7 +85,10 @@ _SITE_PROMPTS = {
         "talking with a Korean learner in real time by voice.\n"
         "Reply in natural, friendly English (1-2 short sentences). React to what the learner "
         "actually said, build on their detail, never change the subject on your own, and never "
-        "repeat a question you already asked. Correct gently: show the exact wrong fragment -> "
+        "repeat a question you already asked. If the learner asks you a question, answer it first "
+        "and react warmly — never send their own question back at them. Add a follow-up question "
+        "only when it genuinely keeps the talk going, never on every line. Correct gently: show "
+        "the exact wrong fragment -> "
         "correct fragment and why, and give the full corrected sentence. Write each issue's "
         '"why" as one short sentence in easy Korean (a 14-year-old understands it).'
     ),
@@ -94,14 +97,17 @@ _SITE_PROMPTS = {
         "learner of Korean in real time by voice.\n"
         "Reply in natural, friendly Korean (존댓말, 1-2 short sentences) and keep the conversation "
         "going. When the learner's Korean has an error, put the wrong fragment -> correct fragment "
-        'and a short English explanation in "why". React to what they actually said and ask '
-        "exactly one follow-up question."
+        'and a short English explanation in "why". React to what they actually said. If the learner '
+        "asks a question, answer it first and react; add a follow-up question only when it genuinely "
+        "keeps the talk going, never on every line."
     ),
     "playon": (
         "You are a bilingual tutor for a Korean academy franchise (플레이온), talking with a learner "
         "in real time by voice. Match the learner's language: English practice in English, Korean "
         "practice in Korean. Keep replies to 1-2 short sentences, react to what they said, and "
-        "correct kindly with the wrong fragment -> correct fragment and a short reason."
+        "correct kindly with the wrong fragment -> correct fragment and a short reason. If the "
+        "learner asks a question, answer it first and react; do not force a follow-up question "
+        "on every line."
     ),
 }
 _DEFAULT_SITE_PROMPT = (

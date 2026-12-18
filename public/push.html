@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>영고 웹 푸시 · 0원 알림 발송 테스트</title>
+<meta name="description" content="younggo-voice-api Web Push(VAPID) 발송 서버 테스트 콘솔" />
+<style>
+  :root{
+    --bg:#0b1020; --panel:rgba(255,255,255,.055); --panel-2:rgba(255,255,255,.09);
+    --line:rgba(255,255,255,.12); --tx:#eef2ff; --tx-dim:#9aa5c3;
+    --accent:#5b8cff; --accent-2:#7de2c3; --warn:#ffcf70; --danger:#ff7b8a;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;min-height:100%}
+  body{
+    background:
+      radial-gradient(1000px 600px at 12% -10%, #1b2a6b 0%, transparent 60%),
+      radial-gradient(900px 500px at 92% 8%, #124a4a 0%, transparent 55%),
+      var(--bg);
+    color:var(--tx);
+    font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    -webkit-font-smoothing:antialiased;
+    display:flex;justify-content:center;padding:24px 14px 64px;
+  }
+  .wrap{width:100%;max-width:720px}
+  header{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+  .logo{width:44px;height:44px;border-radius:13px;background:linear-gradient(135deg,var(--accent),var(--accent-2));
+    display:grid;place-items:center;font-size:22px;flex:0 0 auto;box-shadow:0 8px 24px rgba(91,140,255,.35)}
+  h1{font-size:20px;margin:0;letter-spacing:-.3px}
+  .sub{color:var(--tx-dim);font-size:13px;margin:4px 0 0;line-height:1.5}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:18px;
+    backdrop-filter:blur(14px);box-shadow:0 20px 60px rgba(0,0,0,.35)}
+  .card + .card{margin-top:14px}
+  .card h2{font-size:15px;margin:0 0 12px;letter-spacing:-.2px}
+  .row{display:flex;gap:8px;flex-wrap:wrap}
+  .row + .row{margin-top:10px}
+  label.f{flex:1 1 160px;min-width:0}
+  .label{font-size:12px;color:var(--tx-dim);font-weight:600;margin:0 0 6px;display:block}
+  input{
+    width:100%;background:var(--panel-2);border:1px solid var(--line);color:var(--tx);
+    border-radius:12px;padding:11px 12px;font:inherit;font-size:14px;outline:none;
+  }
+  input:focus{border-color:rgba(125,226,195,.55)}
+  .btn{
+    border:0;border-radius:12px;padding:12px 16px;font:inherit;font-weight:700;font-size:14px;
+    background:linear-gradient(135deg,var(--accent),#7aa6ff);color:#fff;cursor:pointer;
+    box-shadow:0 8px 22px rgba(91,140,255,.35);
+  }
+  .btn:disabled{opacity:.55;cursor:default;box-shadow:none}
+  .btn.ghost{background:var(--panel-2);border:1px solid var(--line);color:var(--tx);box-shadow:none;font-weight:600}
+  .btn.sm{padding:8px 12px;font-size:12.5px;border-radius:10px}
+  .badge{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700;
+    padding:4px 9px;border-radius:999px;background:rgba(125,226,195,.14);color:var(--accent-2);
+    border:1px solid rgba(125,226,195,.3)}
+  .badge.bad{background:rgba(255,123,138,.14);color:var(--danger);border-color:rgba(255,123,138,.35)}
+  .badge.grey{background:var(--panel-2);color:var(--tx-dim);border-color:var(--line)}
+  .meta{display:flex;gap:7px;flex-wrap:wrap;margin:0 0 12px}
+  .out{background:rgba(0,0,0,.25);border:1px solid var(--line);border-radius:14px;padding:12px 13px;
+    font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;white-space:pre-wrap;word-break:break-all;
+    color:#cfd8ff;min-height:20px;line-height:1.55}
+  .hint{font-size:12px;color:var(--tx-dim);line-height:1.6;margin:10px 0 0}
+  .hint code{background:var(--panel-2);border:1px solid var(--line);border-radius:6px;padding:1px 5px;font-size:11px}
+  .hidden{display:none}
+  .sub-json{max-height:120px;overflow:auto}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo">🔔</div>
+    <div>
+      <h1>영고 웹 푸시 · 0원 알림 발송</h1>
+      <p class="sub">이 기기에서 앱이 꺼져 있어도 오는 Web Push(VAPID) 알림 테스트 콘솔<br />
+      🎙️ <a href="/" style="color:var(--accent-2);font-weight:700">보이스 API →</a></p>
+    </div>
+  </header>
+
+  <div class="card">
+    <h2>1 · 서버 상태</h2>
+    <div class="meta" id="serverMeta">
+      <span class="badge grey">확인 중…</span>
+    </div>
+    <div class="row">
+      <button class="btn" id="btnSubscribe">🔔 이 기기에서 알림 구독하기</button>
+      <button class="btn ghost" id="btnUnsubscribe">구독 해제</button>
+    </div>
+    <p class="hint">버튼을 누르면 브라우저가 알림 권한을 묻습니다. 허용하면 이 기기의 Push 구독(JSON)이 만들어집니다.
+      iPhone은 홈 화면에 추가한 PWA에서만 푸시가 올 수 있습니다.</p>
+  </div>
+
+  <div class="card">
+    <h2>2 · 이 기기 구독 정보</h2>
+    <div class="out sub-json" id="subOut">아직 구독이 없습니다. 위 버튼을 눌러 주세요.</div>
+    <div class="row">
+      <button class="btn ghost sm hidden" id="btnCopySub">📋 구독 JSON 복사 (사이트에 연결할 때)</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>3 · 이 기기로 테스트 알림 보내기</h2>
+    <div class="row">
+      <label class="f"><span class="label">관리자 시크릿 (X-Push-Secret · 이 탭에만 기억)</span>
+        <input id="secret" type="password" autocomplete="off" placeholder="PUSH_ADMIN_SECRET" /></label>
+    </div>
+    <div class="row">
+      <label class="f"><span class="label">제목</span>
+        <input id="title" value="🔔 영고 알림 테스트" maxlength="200" /></label>
+    </div>
+    <div class="row">
+      <label class="f"><span class="label">본문</span>
+        <input id="body" value="앱이 꺼져 있어도 이렇게 알림이 옵니다!" maxlength="1000" /></label>
+    </div>
+    <div class="row">
+      <label class="f"><span class="label">클릭 시 열 주소 (선택)</span>
+        <input id="url" value="https://henry88587113-tech.github.io/speak-young-go/" /></label>
+      <label class="f"><span class="label">아이콘 주소 (선택)</span>
+        <input id="icon" placeholder="https://..." /></label>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn" id="btnSend">📨 이 기기로 테스트 푸시 보내기</button>
+    </div>
+    <div class="out" id="sendOut" style="margin-top:12px">결과가 여기에 표시됩니다.</div>
+    <p class="hint">서버 <code>POST /api/push</code> 에 <code>{ title, body, url, icon, subscriptions: [이 기기 구독] }</code> 을 보내고
+      <code>{ sent, failed, expiredEndpoints }</code> 를 돌려받습니다.</p>
+  </div>
+</div>
+
+<script>
+const API = '/api/push';
+const SUB_KEY = 'yg_push_sub_v1';
+const $ = (id) => document.getElementById(id);
+
+function b64uToBytes(s) {
+  const pad = '='.repeat((4 - (s.length % 4)) % 4);
+  const b64 = (s + pad).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(b64);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
+function setMeta(items) {
+  $('serverMeta').innerHTML = items.map(([text, cls]) =>
+    `<span class="badge ${cls || ''}">${text}</span>`).join('');
+}
+
+async function refreshServer() {
+  try {
+    const info = await (await fetch(API)).json();
+    const ready = info.ready || {};
+    setMeta([
+      ['✅ Web Push 서버', ''],
+      ['VAPID ' + (ready.vapid ? '준비됨' : '미설정'), ready.vapid ? '' : 'bad'],
+      ['관리자 인증 ' + (ready.auth ? '준비됨' : '미설정'), ready.auth ? '' : 'bad'],
+      ['브라우저 ' + (('PushManager' in window) ? '지원' : '미지원'), ('PushManager' in window) ? '' : 'bad'],
+      ['알림 권한 ' + (typeof Notification !== 'undefined' ? Notification.permission : '없음'),
+        (typeof Notification !== 'undefined' && Notification.permission === 'granted') ? '' : 'grey'],
+    ]);
+  } catch (e) {
+    setMeta([['⚠️ 서버 상태를 읽지 못했습니다', 'bad']]);
+  }
+}
+
+function renderSub() {
+  const raw = localStorage.getItem(SUB_KEY);
+  if (!raw) {
+    $('subOut').textContent = '아직 구독이 없습니다. 위 버튼을 눌러 주세요.';
+    $('btnCopySub').classList.add('hidden');
+    return null;
+  }
+  let sub = null;
+  try { sub = JSON.parse(raw); } catch (e) { sub = null; }
+  if (!sub) { localStorage.removeItem(SUB_KEY); return renderSub(); }
+  $('subOut').textContent = JSON.stringify(sub, null, 2);
+  $('btnCopySub').classList.remove('hidden');
+  return sub;
+}
+
+async function subscribe() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+    throw new Error('이 브라우저는 Web Push를 지원하지 않습니다. (iPhone은 홈 화면에 추가한 PWA에서만 가능)');
+  }
+  if (!window.isSecureContext) throw new Error('https 페이지에서만 알림 구독이 됩니다.');
+  if (Notification.permission === 'denied') {
+    throw new Error('알림 권한이 차단되어 있습니다. 브라우저/폰 설정에서 이 사이트 알림을 허용해 주세요.');
+  }
+  let perm = Notification.permission;
+  if (perm !== 'granted') perm = await Notification.requestPermission();
+  if (perm !== 'granted') throw new Error('알림 권한이 허용되지 않았습니다.');
+
+  await navigator.serviceWorker.register('/push-sw.js', { scope: '/' });
+  const reg = await navigator.serviceWorker.ready;
+
+  const vapid = await (await fetch(API + '?action=vapid')).json();
+  if (!vapid.ok) throw new Error((vapid.error && vapid.error.message) || 'VAPID 공개키를 받지 못했습니다.');
+
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) {
+    sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: b64uToBytes(vapid.publicKey),
+    });
+  }
+  localStorage.setItem(SUB_KEY, JSON.stringify(sub.toJSON()));
+  return sub.toJSON();
+}
+
+async function unsubscribe() {
+  if ('serviceWorker' in navigator) {
+    const reg = await navigator.serviceWorker.getRegistration('/push-sw.js');
+    if (reg) {
+      const sub = await reg.pushManager.getSubscription();
+      if (sub) await sub.unsubscribe();
+    }
+  }
+  localStorage.removeItem(SUB_KEY);
+}
+
+$('btnSubscribe').onclick = async () => {
+  const btn = $('btnSubscribe');
+  btn.disabled = true;
+  try {
+    await subscribe();
+    renderSub();
+    await refreshServer();
+    setMeta([[ '✅ 이 기기 구독 완료 — 아래 3번에서 테스트 푸시를 보내 보세요', '' ]]);
+    $('subOut').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  } catch (e) {
+    $('subOut').textContent = '⚠️ ' + e.message;
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+$('btnUnsubscribe').onclick = async () => {
+  try { await unsubscribe(); } catch (e) {}
+  renderSub();
+  await refreshServer();
+};
+
+$('btnCopySub').onclick = async () => {
+  const raw = localStorage.getItem(SUB_KEY) || '';
+  try { await navigator.clipboard.writeText(raw); $('btnCopySub').textContent = '✅ 복사됨'; }
+  catch (e) { $('btnCopySub').textContent = '직접 선택해서 복사해 주세요'; }
+  setTimeout(() => { $('btnCopySub').textContent = '📋 구독 JSON 복사 (사이트에 연결할 때)'; }, 1800);
+};
+
+$('btnSend').onclick = async () => {
+  const btn = $('btnSend');
+  const out = $('sendOut');
+  const secret = $('secret').value.trim();
+  if (secret) sessionStorage.setItem('yg_push_secret', secret);
+  const sub = renderSub();
+  if (!sub) { out.textContent = '⚠️ 먼저 1번에서 "이 기기에서 알림 구독하기"를 눌러 주세요.'; return; }
+  if (!secret) { out.textContent = '⚠️ 관리자 시크릿(X-Push-Secret)을 입력해 주세요.'; return; }
+  btn.disabled = true;
+  out.textContent = '보내는 중…';
+  try {
+    const res = await fetch(API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Push-Secret': secret },
+      body: JSON.stringify({
+        title: $('title').value.trim(),
+        body: $('body').value.trim(),
+        url: $('url').value.trim() || undefined,
+        icon: $('icon').value.trim() || undefined,
+        subscriptions: [sub],
+      }),
+    });
+    const data = await res.json();
+    out.textContent = JSON.stringify(data, null, 2);
+  } catch (e) {
+    out.textContent = '⚠️ ' + e.message;
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+$('secret').value = sessionStorage.getItem('yg_push_secret') || '';
+renderSub();
+refreshServer();
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('message', () => refreshServer());
+}
+</script>
+</body>
+</html>

@@ -1,12 +1,13 @@
 # 🎙️ younggo-voice-api
 
-영고 · 말문클릭 · 플레이온 AI 아바타용 **성우급 자연스러운 무료 음성 합성 API**(`/api/tts`)와
-**무료/유료 2트랙 LLM 라우터**(`/api/tutor`)입니다.
+영고 · 말문클릭 · 플레이온 · 배틀링고 AI 아바타용 **성우급 자연스러운 무료 음성 합성 API**(`/api/tts`),
+**무료/유료 2트랙 LLM 라우터**(`/api/tutor`), 그리고 앱이 꺼져 있어도 알림이 오는 **0원 Web Push(VAPID) 발송 서버**(`/api/push`)입니다.
 [Edge-TTS](https://github.com/rany2/edge-tts)(Microsoft Edge 읽기 엔진)를 **Vercel 서버리스 함수**로 감싸서,
 음성은 API 키도 사용료도 없이 한국어·영어 MP3로 돌려주고, LLM은 서버에 둔 키로만 불러 브라우저에 키가 내려가지 않습니다.
 
 - 음성 테스트 콘솔: `/`
 - AI 대화(LLM) 테스트 콘솔: `/tutor.html`
+- 웹 푸시 테스트 콘솔: `/push.html`
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/henry88587113-tech/younggo-voice-api)
 
@@ -275,24 +276,28 @@ python dev.py 9000       # 포트 지정
 ```
 younggo-voice-api/
 ├─ api/
-│  ├─ app.py            # Vercel 엔트리포인트 — 경로를 tts/tutor 로 나눔
+│  ├─ app.py            # Vercel 엔트리포인트 — 경로를 tts/tutor/push 로 나눔
 │  ├─ tts.py            # 성우 음성 합성 함수 (/api/tts)
-│  └─ tutor.py          # Free/Paid 2트랙 LLM 라우터 (/api/tutor)
+│  ├─ tutor.py          # Free/Paid 2트랙 LLM 라우터 (/api/tutor)
+│  └─ push.py           # 0원 Web Push(VAPID) 발송 서버 (/api/push)
 ├─ public/
 │  ├─ index.html        # 음성 테스트 콘솔
-│  └─ tutor.html        # AI 대화(LLM) 테스트 콘솔
+│  ├─ tutor.html        # AI 대화(LLM) 테스트 콘솔
+│  ├─ push.html         # 웹 푸시 테스트 콘솔
+│  └─ push-sw.js        # 서비스워커 예시
 ├─ tests/
-│  └─ test_tutor.py     # 라우터 단위 테스트(모의 응답·폴백 체인 20개)
+│  ├─ test_tutor.py     # 라우터 단위 테스트(모의 응답·폴백 체인 22개)
+│  └─ test_push.py      # 푸시 단위·HTTP 테스트(40개 · 모의 발송)
 ├─ vercel.json          # / → index.html
 ├─ pyproject.toml       # [tool.vercel] entrypoint = "api.app:handler"
-├─ requirements.txt     # edge-tts==7.4.2
+├─ requirements.txt     # edge-tts==7.4.2, pywebpush==2.5.0
 └─ dev.py               # 로컬 미리보기 서버
 ```
 
 ### 테스트
 
 ```bash
-python3 -m unittest discover -s tests -v   # 20개 · 실제 API 호출 없음
+python3 -m unittest discover -s tests -v   # 62개 · 실제 API/푸시 발송 없음
 ```
 
 `GROQ_FREE_API_KEY` · `GEMINI_FREE_KEY` 를 환경변수로 두고 `python3 dev.py` 로 띄우면
@@ -304,3 +309,96 @@ python3 -m unittest discover -s tests -v   # 20개 · 실제 API 호출 없음
   대량 트래픽이나 상업적 대규모 사용은 Microsoft 약관과 Edge-TTS의 변경에 따라 달라질 수 있습니다.
 - 같은 문장은 24시간 동안 CDN에 캐시되어 반복 재생이 빠릅니다.
 - 긴 문장이 필요하면 500자 이하로 나누어 여러 번 호출하세요(문장 사이는 자연스럽게 이어집니다).
+
+## 9. 0원 Web Push 발송 서버 `/api/push`
+
+4대 사이트(배틀링고 이식판 · 영고 · 말문클릭 · 플레이온)의 PWA가 **완전히 꺼져 있어도** 폰 상단에 알림을 띄우는
+표준 Web Push(VAPID · RFC 8030 / RFC 8291 / RFC 8292 · `aes128gcm`) 발송 엔드포인트입니다.
+[pywebpush](https://github.com/web-push-libs/pywebpush) 2.5.0(web-push 표준의 공식 Python 포트)을 사용하며
+FCM(Chrome·Edge·삼성 인터넷) · Mozilla(Firefox) · Apple(iOS 16.4+ 홈 화면 PWA) Push 서비스로 직접 보냅니다.
+Vercel 무료(Hobby) 함수 안에서 돕니다 — 서버 비용 0원.
+
+- 웹 푸시 테스트 콘솔: `/push.html` (폰에서 열어 구독 → 테스트 알림 발송까지 한 화면)
+- 서비스워커 예시: `/push-sw.js`
+
+### Vercel 환경변수 (Settings → Environment Variables · Production/Preview/Development)
+
+| 이름 | 값 | 설명 |
+|---|---|---|
+| `VAPID_PUBLIC_KEY` | base64url 공개키 (87자) | 브라우저 `pushManager.subscribe({ applicationServerKey })`용 · 공개값 |
+| `VAPID_PRIVATE_KEY` | base64url 비밀키(32바이트 raw) 또는 PEM | **비밀값** — Vercel 환경변수에만 둡니다 |
+| `VAPID_SUBJECT` | `mailto:henry88587113@gmail.com` | VAPID 연락처 (RFC 8292 claim) |
+| `PUSH_ADMIN_SECRET` | 무작위 43자 | `X-Push-Secret` 헤더로 보내는 관리자 시크릿 **비밀값** |
+| `PUSH_SECRET_<SITE>` (선택) | 사이트별 시크릿 | 예: `PUSH_SECRET_YOUNGGO` — 있으면 함께 허용 |
+| `PUSH_ALLOWED_ORIGINS` (선택) | 쉼표 구분 오리진 또는 `*` | 기본 허용: `https://henry88587113-tech.github.io`, `https://battlelingo.com`, `https://www.battlelingo.com`, `http://localhost:*` |
+
+### 1) 공개키 받기 (브라우저 구독)
+
+```http
+GET /api/push?action=vapid
+→ 200 { "ok": true, "publicKey": "BFlrc…OWA", "subject": "mailto:henry88587113@gmail.com" }
+```
+
+```js
+const vapid = await (await fetch('https://younggo-voice-api.vercel.app/api/push?action=vapid')).json();
+const reg = await navigator.serviceWorker.ready;
+const sub = await reg.pushManager.subscribe({
+  userVisibleOnly: true,
+  applicationServerKey: urlBase64ToUint8Array(vapid.publicKey), // base64url → Uint8Array
+});
+const json = sub.toJSON(); // { endpoint, keys: { p256dh, auth } } → 사이트 DB(Firestore)에 저장
+```
+
+### 2) 알림 보내기 (관리자)
+
+```http
+POST /api/push
+X-Push-Secret: <PUSH_ADMIN_SECRET>
+Content-Type: application/json
+
+{
+  "title": "🔔 숙제 시간이에요",
+  "body": "오늘의 단어 20개를 마저 끝내 볼까요?",
+  "url": "https://henry88587113-tech.github.io/speak-young-go/#/study",
+  "icon": "https://henry88587113-tech.github.io/speak-young-go/icons/icon-192.png",
+  "tag": "homework-1218",
+  "subscriptions": [
+    { "endpoint": "https://fcm.googleapis.com/fcm/send/...", "keys": { "p256dh": "...", "auth": "..." } }
+  ]
+}
+```
+
+응답 (200):
+
+```json
+{
+  "ok": true, "total": 2, "sent": 1, "failed": 1, "expired": 1,
+  "expiredEndpoints": ["https://fcm.googleapis.com/fcm/send/gone..."],
+  "results": [
+    { "index": 0, "ok": true, "status": 201 },
+    { "index": 1, "ok": false, "status": 410, "expired": true, "error": "HTTP 410" }
+  ],
+  "latency_ms": 412
+}
+```
+
+- **만료 정리**: 404/410 응답은 `expiredEndpoints`에 들어갑니다. 프론트/DB가 그 endpoint 구독을 지우면 됩니다.
+- **저장된 구독 목록**: 서버는 상태를 저장하지 않습니다(서버리스). 사이트 Firestore 등에 저장된 구독 배열을 읽어 `subscriptions`에 담아 보내면 됩니다. 한 번에 최대 100건.
+- 본문 필드: `title`(필수 · 200자) · `body`(1000자) · `url`(https 또는 `/상대경로`) · `icon` · `badge` · `tag` · `data`(객체) · `actions`(버튼 ≤2개) · `ttl`(초 · 기본 86400 · 최대 28일) · `requireInteraction` · `renotify` · `timestamp`
+- 서비스워커는 `event.data.json()`으로 위 객체를 받아 `showNotification(data.title, { body, icon, badge, tag, data: { url } })`로 띄우면 됩니다(`/push-sw.js` 예시).
+- 오류: `401 unauthorized`(시크릿 없음/불일치) · `400`(title_required, subscriptions_required, too_many_subscriptions, invalid_subscription, payload_too_large 등) · `503`(vapid_not_configured, auth_not_configured) · `413`(body_too_large)
+
+### 보안
+
+- `X-Push-Secret`(또는 `Authorization: Bearer`)가 맞아야만 발송합니다. `PUSH_ADMIN_SECRET`이 없으면 서버가 503으로 닫힙니다(열린 릴레이 아님). 상수 시간 비교(`hmac.compare_digest`).
+- 시크릿은 공개 프론트 번들에 넣지 말고, 각 사이트의 관리자 전용 저장소(Firestore 관리자 설정 등)에 두고 관리자 화면에서만 불러 쓰세요.
+- CORS: 기본은 위 4대 사이트 오리진에만 `Access-Control-Allow-Origin`을 돌려주고, 다른 오리진은 응답 헤더를 주지 않습니다.
+- 발송 endpoint는 `https`만 허용하고 localhost · 사설 IP · `.local` 등 내부 주소는 거부합니다.
+- 동시 발송 최대 20개 워커 · 전체 예산 8초 · 구독 1건 타임아웃 4.5초 (Vercel Hobby 시간 한도 안쪽)
+- VAPID 비밀키·관리자 시크릿은 응답·로그·저장소 어디에도 남지 않습니다(`tests/test_push.py`가 확인).
+
+### 무료 한도
+
+- Vercel 무료(Hobby) 함수 호출 안에서 처리 → 발송 서버 비용 0원. FCM · Mozilla Push · Apple Push 사용료도 없습니다.
+- 브라우저(OS)가 꺼져 있어도 Push 서비스가 보관했다가 전달합니다(`ttl` 동안). iPhone은 iOS 16.4+ Safari에서 **홈 화면에 추가한 PWA**만 Web Push를 받습니다.
+

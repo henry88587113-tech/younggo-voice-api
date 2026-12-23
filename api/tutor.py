@@ -18,6 +18,9 @@ AI 아바타 대화가 **브라우저에 키를 두지 않고** 이 서버를 �
   · free : Groq 무료(gpt-oss-120b) → Groq 무료 백업(gpt-oss-20b) → Gemini 무료
            → OpenRouter 무료(키가 있을 때). 429/5xx/타임아웃이면 다음 제공자로 자동 백업.
   · paid : GEMINI_PAID_KEY → GROQ_PAID_KEY (둘 다 없으면 무료 트랙으로 안전 폴백)
+           **2026-12-23 ₩0 잠금**: 기본값은 잠금(paid_chain() → []). Vercel 환경변수
+           ALLOW_PAID_TIER=1 을 명시적으로 넣은 경우에만 유료 트랙을 쓴다.
+           잠금 상태에서는 tier:"paid" 요청도 무조건 무료 트랙(Groq 무료 → Gemini 무료)만 쓴다.
 
 응답 (200 · 항상 같은 모양)
   { ok, tier, tier_used, provider, model, reply,
@@ -38,7 +41,11 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler
 
 SERVICE_NAME = "younggo-voice-api"
-SERVICE_VERSION = "1.2.0"
+SERVICE_VERSION = "1.3.0"
+
+# 2026-12-23 성헌님 지시 "돈 들어가는 건 모두 막아 놔" — 유료 LLM 트랙 기본 잠금.
+# 이 환경변수가 정확히 1/true/yes/on 일 때만 유료 키(GEMINI_PAID_KEY·GROQ_PAID_KEY)를 쓴다.
+PAID_TIER_SWITCH_ENV = "ALLOW_PAID_TIER"
 UA = "younggo-voice-api/1.1"
 
 MAX_MSG_CHARS = 1200
@@ -213,7 +220,15 @@ def free_chain() -> list:
     return chain
 
 
+def paid_tier_enabled() -> bool:
+    """유료 트랙 허용 스위치 — 기본값은 False(잠금). ALLOW_PAID_TIER=1 일 때만 True."""
+    return (_env(PAID_TIER_SWITCH_ENV)).lower() in ("1", "true", "yes", "on")
+
+
 def paid_chain() -> list:
+    # 잠금 상태에서는 유료 키가 환경변수에 있어도 절대 쓰지 않는다(₩0 강제).
+    if not paid_tier_enabled():
+        return []
     chain = []
     gemini_paid = _env("GEMINI_PAID_KEY")
     if gemini_paid:
@@ -236,6 +251,8 @@ def provider_status() -> dict:
         "openrouter_free": bool(_env("OPENROUTER_FREE_KEY")),
         "gemini_paid": bool(_env("GEMINI_PAID_KEY")),
         "groq_paid": bool(_env("GROQ_PAID_KEY")),
+        "paid_tier_enabled": paid_tier_enabled(),
+        "paid_tier_locked": not paid_tier_enabled(),
     }
 
 
@@ -515,10 +532,11 @@ def run_tutor(payload: dict, transport=None) -> dict:
                        "error": {"code": "empty_messages", "message": "messages 가 비어 있습니다."}})
         return result
 
+    # 2026-12-23 ₩0 잠금: ALLOW_PAID_TIER 가 켜져 있지 않으면 tier:"paid" 요청도 무료 트랙만 쓴다.
     chain = paid_chain() if tier == "paid" else free_chain()
-    used_tier = tier
+    used_tier = tier if chain else "free"
     if not chain:
-        # 유료 키가 아직 없으면 무료 트랙으로 안전 폴백 (요금 폭탄 방지).
+        # 유료 트랙이 잠겼거나 유료 키가 없으면 무료 트랙으로 안전 폴백 (요금 폭탄 방지).
         chain = free_chain()
         used_tier = "free"
 
@@ -549,6 +567,7 @@ def run_tutor(payload: dict, transport=None) -> dict:
                     "ok": True,
                     "tier": tier,
                     "tier_used": used_tier,
+                    "paid_locked": bool(tier == "paid" and not paid_tier_enabled()),
                     "provider": cfg["provider"],
                     "model": cfg["model"],
                     "fallback": idx > 0 or attempt_no > 1,
@@ -634,6 +653,11 @@ class handler(BaseHTTPRequestHandler):
             "endpoint": "/api/tutor",
             "tracks": {"free": [c["provider"] + ":" + c["model"] for c in free_chain()],
                        "paid": [c["provider"] + ":" + c["model"] for c in paid_chain()]},
+            "paid_lock": {
+                "locked": not paid_tier_enabled(),
+                "switch": PAID_TIER_SWITCH_ENV,
+                "note": "잠금 상태에서는 tier:paid 요청도 무료 트랙(Groq 무료 → Gemini 무료)만 사용합니다.",
+            },
             "providers": provider_status(),
             "usage": {
                 "method": "POST",

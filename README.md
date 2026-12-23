@@ -105,6 +105,7 @@ open("notice.mp3", "wb").write(r.content)   # audio/mpeg
 - **무료 트랙(테스트·5회 체험)**: `Groq 무료(gpt-oss-120b)` → `Groq 무료 백업(gpt-oss-20b)` → `Gemini 무료(gemini-3.5-flash-lite)` → (키가 있으면) `OpenRouter 무료`
   429(한도 초과)·5xx·타임아웃이면 **다음 제공자로 자동 백업**하고, 전부 실패하면 `fallback: true` 로 돌려줘 화면이 멈추지 않습니다.
 - **유료 트랙(유료 회원)**: `GEMINI_PAID_KEY` → `GROQ_PAID_KEY` 우선. **유료 키가 아직 없으면 무료 트랙으로 안전 폴백**합니다(요금 폭탄 방지).
+- **2026-12-23 ₩0 잠금(기본값)**: `ALLOW_PAID_TIER` 환경변수가 없으면 **유료 키가 설정돼 있어도 무료 트랙만** 사용합니다. `tier: "paid"` 요청도 무료 트랙(Groq 무료 → Gemini 무료)으로 내려가고 응답에 `paid_locked: true`, `tier_used: "free"` 가 찍힙니다. 유료 트랙은 `ALLOW_PAID_TIER=1` 을 Vercel 환경변수에 명시적으로 넣은 뒤에만 켜집니다.
 
 ### 요청
 
@@ -197,8 +198,9 @@ curl -s https://younggo-voice-api.vercel.app/api/tutor \
 | `GROQ_FREE_API_KEY` | 무료 트랙 | [console.groq.com](https://console.groq.com/keys) 에서 무료 발급 |
 | `GEMINI_FREE_KEY` | 무료 백업 | Google AI Studio 무료 키 (`GEMINI_FREE_LIVE_KEY` 라는 이름도 인식) |
 | `OPENROUTER_FREE_KEY` | 선택 | 있으면 `:free` 모델을 마지막 백업으로 추가 |
-| `GEMINI_PAID_KEY` | 유료 트랙 | 유료 회원용 Gemini 키 |
-| `GROQ_PAID_KEY` | 유료 트랙 | 유료 회원용 Groq 키 |
+| `GEMINI_PAID_KEY` | 유료 트랙 | 유료 회원용 Gemini 키 (`ALLOW_PAID_TIER=1` 잠금 해제 시에만 사용) |
+| `GROQ_PAID_KEY` | 유료 트랙 | 유료 회원용 Groq 키 (`ALLOW_PAID_TIER=1` 잠금 해제 시에만 사용) |
+| `ALLOW_PAID_TIER` | 선택(잠금) | **기본값 꺼짐 = 유료 트랙 잠금(₩0).** `1`/`true`/`yes`/`on` 일 때만 유료 트랙 사용 |
 | `GROQ_FREE_MODEL` / `GROQ_FREE_MODEL_BACKUP` | 선택 | 기본 `openai/gpt-oss-120b` / `openai/gpt-oss-20b` |
 | `GEMINI_FREE_MODEL` / `GEMINI_PAID_MODEL` | 선택 | 기본 `gemini-3.5-flash-lite` / `gemini-3.8-flash` |
 

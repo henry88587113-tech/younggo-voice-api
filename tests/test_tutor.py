@@ -43,8 +43,19 @@ def free_env(**extra):
 
 
 def clear_paid_env():
-    """유료 키가 셸에 남아 있지 않도록 비운다."""
-    return mock.patch.dict(os.environ, {"GEMINI_PAID_KEY": "", "GROQ_PAID_KEY": ""}, clear=False)
+    """유료 키·유료 허용 스위치가 셸에 남아 있지 않도록 비운다."""
+    return mock.patch.dict(
+        os.environ,
+        {"GEMINI_PAID_KEY": "", "GROQ_PAID_KEY": "", "ALLOW_PAID_TIER": ""},
+        clear=False,
+    )
+
+
+def allow_paid_env(**extra):
+    """유료 트랙 스위치를 명시적으로 켠 테스트용 환경."""
+    env = {"ALLOW_PAID_TIER": "1"}
+    env.update(extra)
+    return mock.patch.dict(os.environ, env, clear=False)
 
 
 PAYLOAD = {
@@ -178,6 +189,30 @@ class FreeTrackTests(unittest.TestCase):
 
 
 class PaidTrackTests(unittest.TestCase):
+    def test_paid_is_locked_by_default_even_with_paid_keys(self):
+        """2026-12-23 ₩0 잠금: ALLOW_PAID_TIER 없이는 유료 키가 있어도 무료 트랙만 쓴다."""
+        calls = []
+
+        def transport(url, payload, headers, timeout):
+            calls.append(url)
+            if "api.groq.com" in url:
+                return 200, groq_body(), ""
+            raise AssertionError("유료 Gemini 를 부르면 안 된다")
+
+        with free_env(), clear_paid_env(), mock.patch.dict(
+            os.environ, {"GEMINI_PAID_KEY": "gm_paid", "GROQ_PAID_KEY": "gsk_paid"}, clear=False
+        ):
+            self.assertEqual(tutor.paid_chain(), [])
+            res = tutor.run_tutor({**PAYLOAD, "tier": "paid"}, transport=transport)
+
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["tier"], "paid")
+        self.assertEqual(res["tier_used"], "free")
+        self.assertTrue(res["paid_locked"])
+        self.assertEqual(res["provider"], "groq")
+        self.assertEqual(res["model"], tutor.GROQ_DEFAULT_MODEL)
+        self.assertEqual(len(calls), 1)
+
     def test_paid_without_keys_falls_back_to_free_track(self):
         def transport(url, payload, headers, timeout):
             return 200, groq_body(), ""
@@ -190,16 +225,19 @@ class PaidTrackTests(unittest.TestCase):
         self.assertEqual(res["tier_used"], "free")   # 유료 키 미설정 → 무료로 안전 폴백
         self.assertEqual(res["provider"], "groq")
 
-    def test_paid_uses_paid_gemini_first(self):
+    def test_paid_uses_paid_gemini_first_when_switch_explicitly_on(self):
         def transport(url, payload, headers, timeout):
             if "generativelanguage" in url:
                 return 200, gemini_body(), ""
             return 200, groq_body(), ""
 
-        with free_env(), mock.patch.dict(os.environ, {"GEMINI_PAID_KEY": "gm_paid", "GROQ_PAID_KEY": ""}, clear=False):
+        with free_env(), allow_paid_env(), mock.patch.dict(
+            os.environ, {"GEMINI_PAID_KEY": "gm_paid", "GROQ_PAID_KEY": ""}, clear=False
+        ):
             res = tutor.run_tutor({**PAYLOAD, "tier": "paid"}, transport=transport)
 
         self.assertEqual(res["tier_used"], "paid")
+        self.assertFalse(res["paid_locked"])
         self.assertEqual(res["provider"], "gemini")
         self.assertEqual(res["model"], tutor.GEMINI_DEFAULT_PAID_MODEL)
 
@@ -208,7 +246,7 @@ class PaidTrackTests(unittest.TestCase):
         def transport(url, payload, headers, timeout):
             return 429, {"error": {"message": "quota"}}, "429"
 
-        with free_env(), mock.patch.dict(os.environ, {"GEMINI_PAID_KEY": "gm_paid"}, clear=False):
+        with free_env(), allow_paid_env(), mock.patch.dict(os.environ, {"GEMINI_PAID_KEY": "gm_paid"}, clear=False):
             res = tutor.run_tutor({**PAYLOAD, "tier": "paid"}, transport=transport)
 
         self.assertFalse(res["ok"])

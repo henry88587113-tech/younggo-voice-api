@@ -361,5 +361,51 @@ class PromptAndMessageTests(unittest.TestCase):
         self.assertEqual(res["error"]["code"], "empty_messages")
 
 
+class NaturalKoreanStyleTests(unittest.TestCase):
+    """2026-12-25 자연스러운 한국인 대화법 회귀 테스트 — 번역투 0건·추임새·메아리·₩0 잠금 유지."""
+
+    def test_malmun_prompt_has_natural_korean_style(self):
+        prompt = tutor.build_system_prompt("malmun", "ko", "", "canonical")
+        self.assertIn("진짜 한국인 구어 대화법", prompt)
+        self.assertIn("메아리 교정", prompt)
+        for reaction in ("아, 진짜요?", "오~ 좋네요", "에이, 아쉽네요"):
+            self.assertIn(reaction, prompt)
+        self.assertIn("번역투", prompt)
+
+    def test_playon_and_younggo_prompts_include_natural_style(self):
+        self.assertIn("NATURAL SPOKEN STYLE", tutor.build_system_prompt("playon", "ko", "", "canonical"))
+        self.assertIn("진짜 한국인 구어 대화법", tutor.build_system_prompt("playon", "en", "", "canonical"))
+        self.assertIn("NATURAL SPOKEN STYLE", tutor.build_system_prompt("younggo", "en", "", "canonical"))
+
+    def test_soften_stiff_korean(self):
+        self.assertEqual(tutor.soften_stiff_korean("어떻게 도와드릴까요?"), "뭐 도와드릴까요?")
+        self.assertEqual(tutor.soften_stiff_korean("좋은 질문입니다!"), "오, 좋은 질문이에요!")
+        self.assertEqual(tutor.soften_stiff_korean("당신은 뭘 먹고 싶어요?"), "뭘 먹고 싶어요?")
+        self.assertEqual(tutor.soften_stiff_korean("그렇군요"), "아, 그렇네요")
+
+    def test_stiff_reply_is_softened_end_to_end(self):
+        def transport(url, payload, headers, timeout):
+            body = groq_body({
+                "reply": "좋은 질문입니다! 어떻게 도와드릴까요?",
+                "correction": {"has_issues": False, "original": "", "corrected": "", "issues": []},
+                "tip": "무엇이 필요하십니까",
+                "nextQuestion": "",
+            })
+            return 200, body, ""
+
+        with free_env(), clear_paid_env():
+            res = tutor.run_tutor({"site": "malmun", "lang": "ko", "messages": [{"role": "user", "content": "배고파요"}]},
+                                  transport=transport)
+        self.assertTrue(res["ok"])
+        self.assertEqual(tutor.stiff_phrase_hits(res["reply"]), [])
+        self.assertEqual(tutor.stiff_phrase_hits(res["tip"]), [])
+
+    def test_paid_lock_still_on_after_style_update(self):
+        with free_env(), clear_paid_env():
+            self.assertFalse(tutor.paid_tier_enabled())
+            self.assertEqual(tutor.paid_chain(), [])
+        self.assertEqual(tutor.SERVICE_VERSION, "1.4.0")
+
+
 if __name__ == "__main__":
     unittest.main()

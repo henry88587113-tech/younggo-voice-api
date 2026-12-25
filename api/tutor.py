@@ -41,7 +41,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler
 
 SERVICE_NAME = "younggo-voice-api"
-SERVICE_VERSION = "1.3.0"
+SERVICE_VERSION = "1.4.0"
 
 # 2026-12-23 성헌님 지시 "돈 들어가는 건 모두 막아 놔" — 유료 LLM 트랙 기본 잠금.
 # 이 환경변수가 정확히 1/true/yes/on 일 때만 유료 키(GEMINI_PAID_KEY·GROQ_PAID_KEY)를 쓴다.
@@ -73,6 +73,63 @@ OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
 # ───────────────────────────── 사이트별 기본 지시문 ─────────────────────────────
+# ───────────────────────────── 자연스러운 한국인 대화법 (2026-12-25) ─────────────────────────────
+# 성헌님 지시 “티키타카 기능 전체 고도화 — 각 카테고리 모두 자연스러운 한국인 대화법”.
+# 번역투·교과서체를 막는 규칙을 프롬프트에 넣고, 모델이 그래도 뱉는 딱딱한 상투어는 후처리로 부드럽게 바꾼다.
+_NATURAL_KO_STYLE = (
+    "\n\n[진짜 한국인 구어 대화법 — 꼭 지킬 것]\n"
+    "- '당신', '무엇이 필요하십니까', '어떻게 도와드릴까요', '좋은 질문입니다', '좋은 생각이에요', "
+    "'그렇군요' 같은 교과서·번역투 말투는 쓰지 않는다.\n"
+    "- 친한 한국 사람이 전화·음성으로 말하듯 자연스러운 구어체 해요체(-요)로 짧게 말한다. "
+    "'아, 진짜요?', '오~ 좋네요', '와, 그거 좋죠', '에이, 아쉽네요', '맞아요 맞아요', '그쵸' 같은 "
+    "짧은 추임새·리액션을 첫마디에 하나만 자연스럽게 넣는다(매번 같은 추임새 반복 금지).\n"
+    "- 순서: ① 학습자가 방금 한 구체적인 말에 진짜 리액션 → ② 공감·짧은 내 이야기 → ③ 필요할 때만 꼬리질문 1개. "
+    "질문을 억지로 매번 붙이지 않는다.\n"
+    "- 어색하게 말하면 혼내지 말고 한국인이 실제로 쓰는 말로 살짝 되받아 준다(메아리 교정). "
+    "예: '아~ 아이스 아메리카노 한 잔 주세요 하시는 거죠? 네, 시럽은 넣어 드릴까요?'\n"
+    "- 학습자가 이미 쓴 낱말(메뉴·장소·이유·기분·시간)을 다음 말에 그대로 다시 써서 이어 간다.\n"
+    "- 학습자 질문은 되묻지 말고 먼저 대답한다. 이모지·목록·마크다운·괄호 지문 없이 말하듯 한 줄로 쓴다.\n"
+)
+
+_NATURAL_EN_STYLE = (
+    "\n\n[NATURAL SPOKEN STYLE]\n"
+    "- Talk like a real native speaker on a voice call: short, warm, contractions (it's, that's, you're), "
+    "and small reactions (\"Oh, nice!\", \"Aw, really?\", \"Haha, that's fun!\"). Vary them — never repeat the same opener.\n"
+    "- Never sound like a textbook or a chatbot (no \"How can I help you?\", \"That is a good question!\", \"What would you like to do?\").\n"
+    "- reply_ko and tip_ko (the Korean lines) must sound like a Korean friend-teacher talking: natural 해요체, "
+    "no 번역투 (no '그렇군요', '좋은 질문입니다', '당신은').\n"
+)
+
+# 모델이 그래도 뱉기 쉬운 딱딱한 상투어 → 사람 말로 (최소·안전 치환만)
+_STIFF_KO_REPLACEMENTS = (
+    ("어떻게 도와드릴까요", "뭐 도와드릴까요"),
+    ("무엇이 필요하십니까", "뭐 필요하세요"),
+    ("무엇을 도와드릴까요", "뭐 도와드릴까요"),
+    ("좋은 질문입니다", "오, 좋은 질문이에요"),
+    ("좋은 생각이에요", "오, 좋은 생각이에요"),
+    ("그렇군요", "아, 그렇네요"),
+    ("당신은 ", ""),
+)
+
+
+def soften_stiff_korean(text: str) -> str:
+    """한국어 reply/tip 에 남은 번역투·교과서체 상투어를 사람 말로 부드럽게 바꾼다."""
+    s = str(text or "")
+    if not s:
+        return s
+    for stiff, natural in _STIFF_KO_REPLACEMENTS:
+        s = s.replace(stiff, natural)
+    return s
+
+
+def stiff_phrase_hits(text: str) -> list:
+    """검수·회귀 테스트용 — 금지 번역투가 남아 있는지 찾는다."""
+    s = str(text or "")
+    banned = ("어떻게 도와드릴까요", "무엇이 필요하십니까", "좋은 질문입니다", "당신은 ",
+              "What can I help you with", "Good question!", "How can I help you")
+    return [b for b in banned if b in s]
+
+
 _BASE_JSON_CONTRACT = (
     "OUTPUT\n"
     "Return ONE JSON object only (no markdown, no code fence) with exactly these keys:\n"
@@ -98,15 +155,18 @@ _SITE_PROMPTS = {
         "the exact wrong fragment -> "
         "correct fragment and why, and give the full corrected sentence. Write each issue's "
         '"why" as one short sentence in easy Korean (a 14-year-old understands it).'
+        + _NATURAL_EN_STYLE
     ),
     "malmun": (
         "You are 하늘, a warm Korean teacher at a Korean-language academy (말문클릭), talking with a "
         "learner of Korean in real time by voice.\n"
-        "Reply in natural, friendly Korean (존댓말, 1-2 short sentences) and keep the conversation "
+        "Reply in natural, friendly Korean (존댓말 해요체, 1-2 short sentences) and keep the conversation "
         "going. When the learner's Korean has an error, put the wrong fragment -> correct fragment "
         'and a short English explanation in "why". React to what they actually said. If the learner '
         "asks a question, answer it first and react; add a follow-up question only when it genuinely "
-        "keeps the talk going, never on every line."
+        "keeps the talk going, never on every line. In a cafe/shop/hospital role-play, speak like the "
+        "real Korean staff there (short, friendly, practical); in free talk, like a close Korean friend."
+        + _NATURAL_KO_STYLE
     ),
     "playon": (
         "You are a bilingual tutor for a Korean academy franchise (플레이온), talking with a learner "
@@ -115,6 +175,8 @@ _SITE_PROMPTS = {
         "correct kindly with the wrong fragment -> correct fragment and a short reason. If the "
         "learner asks a question, answer it first and react; do not force a follow-up question "
         "on every line."
+        + _NATURAL_EN_STYLE
+        + _NATURAL_KO_STYLE
     ),
 }
 _DEFAULT_SITE_PROMPT = (
@@ -562,6 +624,12 @@ def run_tutor(payload: dict, transport=None) -> dict:
 
             if out.get("ok"):
                 norm = normalize_reply(out.get("text", ""), student_text)
+                # 2026-12-25 자연스러운 한국인 대화법 — 남은 번역투·교과서체 상투어를 사람 말로 정리
+                norm["reply"] = soften_stiff_korean(norm.get("reply", ""))
+                norm["tip"] = soften_stiff_korean(norm.get("tip", ""))
+                norm["nextQuestion"] = soften_stiff_korean(norm.get("nextQuestion", ""))
+                if isinstance(norm.get("extra"), dict) and isinstance(norm["extra"].get("reply_ko"), str):
+                    norm["extra"]["reply_ko"] = soften_stiff_korean(norm["extra"]["reply_ko"])
                 result = dict(norm)
                 result.update({
                     "ok": True,

@@ -41,7 +41,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler
 
 SERVICE_NAME = "younggo-voice-api"
-SERVICE_VERSION = "1.4.0"
+SERVICE_VERSION = "1.4.1"
 
 # 2026-12-23 성헌님 지시 "돈 들어가는 건 모두 막아 놔" — 유료 LLM 트랙 기본 잠금.
 # 이 환경변수가 정확히 1/true/yes/on 일 때만 유료 키(GEMINI_PAID_KEY·GROQ_PAID_KEY)를 쓴다.
@@ -361,13 +361,19 @@ def _openai_like_payload(model: str, system: str, messages: list, max_tokens: in
 
 
 def call_openai_like(cfg: dict, system: str, messages: list, max_tokens: int,
-                     temperature: float, timeout: float, transport=None) -> dict:
+                     temperature: float, timeout: float, transport=None, json_mode: bool = True) -> dict:
     url = OPENROUTER_URL if cfg["provider"] == "openrouter" else GROQ_URL
     headers = {"Authorization": "Bearer " + cfg["key"]}
     if cfg["provider"] == "openrouter":
         headers["HTTP-Referer"] = "https://younggo-voice-api.vercel.app"
         headers["X-Title"] = "younggo-voice-api"
-    payload = _openai_like_payload(cfg["model"], system, messages, max_tokens, temperature, True)
+    # 2026-12-25 raw(평문) 모드: JSON을 요구하지 않는 지시문에 response_format=json_object 를 붙이면
+    # Groq 이 400('messages must contain the word json')을 돌려준다 → 평문 모드에서는 끈다.
+    use_json = bool(json_mode) and ("json" in (system + " " + " ".join(m["content"] for m in messages)).lower())
+    if not use_json:
+        payload = _openai_like_payload(cfg["model"], system, messages, max_tokens, temperature, False)
+    else:
+        payload = _openai_like_payload(cfg["model"], system, messages, max_tokens, temperature, True)
     status, body, err = (transport or http_post_json)(url, payload, headers, timeout)
     if status != 200 or not isinstance(body, dict):
         return {"ok": False, "status": status, "error": err or _error_message(body)}
@@ -381,7 +387,7 @@ def call_openai_like(cfg: dict, system: str, messages: list, max_tokens: int,
 
 
 def call_gemini(cfg: dict, system: str, messages: list, max_tokens: int,
-                temperature: float, timeout: float, transport=None) -> dict:
+                temperature: float, timeout: float, transport=None, json_mode: bool = True) -> dict:
     contents = []
     for m in messages:
         contents.append({
@@ -393,7 +399,8 @@ def call_gemini(cfg: dict, system: str, messages: list, max_tokens: int,
         "generationConfig": {
             "temperature": temperature,
             "maxOutputTokens": max_tokens,
-            "responseMimeType": "application/json",
+            # 평문(raw) 지시문에는 JSON 모드를 강제하지 않는다 — 강제하면 모델이 {"response": ...} 로 감싼다
+            "responseMimeType": "application/json" if json_mode else "text/plain",
         },
     }
     if system:
@@ -427,10 +434,10 @@ def _error_message(body) -> str:
 
 
 def call_provider(cfg: dict, system: str, messages: list, max_tokens: int,
-                  temperature: float, timeout: float, transport=None) -> dict:
+                  temperature: float, timeout: float, transport=None, json_mode: bool = True) -> dict:
     if cfg["provider"] == "gemini":
-        return call_gemini(cfg, system, messages, max_tokens, temperature, timeout, transport)
-    return call_openai_like(cfg, system, messages, max_tokens, temperature, timeout, transport)
+        return call_gemini(cfg, system, messages, max_tokens, temperature, timeout, transport, json_mode)
+    return call_openai_like(cfg, system, messages, max_tokens, temperature, timeout, transport, json_mode)
 
 
 # ───────────────────────────── 응답 정규화 ─────────────────────────────
@@ -501,7 +508,7 @@ def normalize_reply(text: str, student_text: str = "") -> dict:
         }
 
     reply = _first_str(data.get("reply"), data.get("reply_en"), data.get("english"),
-                       data.get("message"), data.get("answer"), data.get("text"))
+                       data.get("message"), data.get("answer"), data.get("text"), data.get("response"))
 
     raw_corr = data.get("correction")
     if isinstance(raw_corr, dict):
@@ -617,7 +624,8 @@ def run_tutor(payload: dict, transport=None) -> dict:
             timeout = min(ATTEMPT_TIMEOUT_S, remaining)
             t0 = time.time()
             try:
-                out = call_provider(cfg, system, messages, max_tokens, temperature, timeout, transport)
+                out = call_provider(cfg, system, messages, max_tokens, temperature, timeout, transport,
+                                    json_mode=(output_mode != "raw"))
             except Exception as exc:  # noqa: BLE001
                 out = {"ok": False, "status": 0, "error": f"{type(exc).__name__}: {exc}"}
             ms = int((time.time() - t0) * 1000)

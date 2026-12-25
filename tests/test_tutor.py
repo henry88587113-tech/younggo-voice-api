@@ -404,7 +404,64 @@ class NaturalKoreanStyleTests(unittest.TestCase):
         with free_env(), clear_paid_env():
             self.assertFalse(tutor.paid_tier_enabled())
             self.assertEqual(tutor.paid_chain(), [])
-        self.assertEqual(tutor.SERVICE_VERSION, "1.4.0")
+        self.assertEqual(tutor.SERVICE_VERSION, "1.4.1")
+
+
+class RawModePlainTextTests(unittest.TestCase):
+    """2026-12-25 — 평문(raw) 지시문에 JSON 모드를 강제하던 버그 수리 회귀 테스트.
+
+    drive-tikitaka 한영 입트임 KO/EN 모드는 평문 지시문(raw)을 쓴다.
+    예전에는 Groq 에 response_format=json_object 가 붙어 400('messages must contain the word json')이 나고,
+    Gemini 는 responseMimeType=application/json 때문에 {"response": "..."} 로 감싸 reply 가 비었다.
+    """
+
+    def test_raw_mode_without_json_word_does_not_force_response_format(self):
+        seen = {}
+
+        def transport(url, payload, headers, timeout):
+            seen["url"] = url
+            seen["payload"] = payload
+            return 200, groq_body({"reply": "와, 좋은 날씨네요! 어디로 드라이브 가고 싶어요?"}), ""
+
+        with free_env(), clear_paid_env():
+            res = tutor.run_tutor(
+                {"site": "malmun", "lang": "ko", "outputMode": "raw", "systemPrompt": "당신은 다정한 한국어 말동무입니다. 짧게 말하세요.",
+                 "messages": [{"role": "user", "content": "오늘 날씨가 좋아요"}]},
+                transport=transport,
+            )
+        self.assertTrue(res["ok"])
+        self.assertIn("chat/completions", seen["url"])
+        self.assertNotIn("response_format", seen["payload"])
+        self.assertEqual(res["reply"], "와, 좋은 날씨네요! 어디로 드라이브 가고 싶어요?")
+
+    def test_canonical_mode_still_requests_json(self):
+        seen = {}
+
+        def transport(url, payload, headers, timeout):
+            seen["payload"] = payload
+            return 200, groq_body({"reply": "아, 진짜요? 뭐 먹었어요?"}), ""
+
+        with free_env(), clear_paid_env():
+            tutor.run_tutor({"site": "malmun", "lang": "ko", "messages": [{"role": "user", "content": "밥 먹었어요"}]}, transport=transport)
+        self.assertEqual(seen["payload"].get("response_format"), {"type": "json_object"})
+
+    def test_gemini_plain_text_in_raw_mode(self):
+        seen = {}
+
+        def transport(url, payload, headers, timeout):
+            seen["payload"] = payload
+            return 200, {"candidates": [{"content": {"parts": [{"text": "아, 좋네요! 어디 갔어요?"}]}}]}, ""
+
+        cfg = {"provider": "gemini", "model": "gemini-3.5-flash-lite", "key": "k", "key_env": "GEMINI_FREE_KEY"}
+        out = tutor.call_gemini(cfg, "짧게 말해요", [{"role": "user", "content": "갔어요"}], 200, 0.7, 5, transport, json_mode=False)
+        self.assertTrue(out["ok"])
+        self.assertEqual(seen["payload"]["generationConfig"]["responseMimeType"], "text/plain")
+        out2 = tutor.call_gemini(cfg, "json", [{"role": "user", "content": "갔어요"}], 200, 0.7, 5, transport, json_mode=True)
+        self.assertEqual(seen["payload"]["generationConfig"]["responseMimeType"], "application/json")
+
+    def test_response_key_is_read_as_reply(self):
+        norm = tutor.normalize_reply('{"response": "와, 날씨 진짜 좋죠!"}', "오늘 날씨 좋아요")
+        self.assertEqual(norm["reply"], "와, 날씨 진짜 좋죠!")
 
 
 if __name__ == "__main__":

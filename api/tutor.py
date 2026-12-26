@@ -222,8 +222,9 @@ def now_block(now=None) -> str:
         f"오늘은 {n['ko']} ({n['iso']}), 지금 시각은 {n['time_ko']} ({n['time_en']} KST)입니다.\n"
         f"English: today is {n['en']} ({n['iso']}), current time {n['time_en']} KST.\n"
         "- When the learner asks today's date, what day of the week it is, the time, or tomorrow/yesterday/this week, "
-        "answer with exactly this value: "
-        f"한국어 '오늘은 {n['ko']}이에요' / English 'Today is {n['en']}' (weekday: {n['weekday_ko']} / {n['weekday_en']}). "
+        "answer with exactly this value, in the SAME language the learner used: "
+        f"한국어 질문이면 '오늘은 {n['ko']}이에요', English question → 'Today is {n['en']}.' "
+        f"(weekday: {n['weekday_ko']} / {n['weekday_en']}). "
         "For tomorrow/yesterday, count from this date. Never say you do not know the date and never guess a different weekday.\n"
         "- If your task is to translate text (not to chat), just translate it — do not answer the date yourself."
     )

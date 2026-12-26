@@ -38,10 +38,11 @@ import os
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler
 
 SERVICE_NAME = "younggo-voice-api"
-SERVICE_VERSION = "1.4.1"
+SERVICE_VERSION = "1.5.0"
 
 # 2026-12-23 성헌님 지시 "돈 들어가는 건 모두 막아 놔" — 유료 LLM 트랙 기본 잠금.
 # 이 환경변수가 정확히 1/true/yes/on 일 때만 유료 키(GEMINI_PAID_KEY·GROQ_PAID_KEY)를 쓴다.
@@ -185,6 +186,49 @@ _DEFAULT_SITE_PROMPT = (
 )
 
 
+# ───────────────────────────── 현재 한국 시각 (2026-12-26) ─────────────────────────────
+# 성헌님 지시: "오늘 무슨 요일이야?"에 AI가 날짜·요일을 모른다고 답하던 문제.
+# 모든 /api/tutor 요청의 시스템 지시문에 Asia/Seoul 기준 현재 날짜·요일·시각을 매 요청마다 주입한다.
+# (한국은 서머타임이 없어 UTC+9 고정 오프셋으로 충분하고, Vercel 서버 시간대(UTC)와 무관하게 동작한다)
+KST = timezone(timedelta(hours=9))
+_WEEKDAY_KO = ("월요일", "화요일", "수요일", "목요일", "금요일", "토요일", "일요일")
+_WEEKDAY_EN = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+_MONTH_EN = ("January", "February", "March", "April", "May", "June",
+             "July", "August", "September", "October", "November", "December")
+
+
+def kst_now(now=None) -> dict:
+    """지금 한국 시각(Asia/Seoul)을 여러 표기로 돌려준다. now 는 테스트용 주입값."""
+    dt = now.astimezone(KST) if isinstance(now, datetime) else datetime.now(KST)
+    wd = dt.weekday()
+    ampm = "오전" if dt.hour < 12 else "오후"
+    h12 = dt.hour % 12 or 12
+    return {
+        "iso": dt.strftime("%Y-%m-%d"),
+        "ko": f"{dt.year}년 {dt.month}월 {dt.day}일 {_WEEKDAY_KO[wd]}",
+        "en": f"{_WEEKDAY_EN[wd]}, {_MONTH_EN[dt.month - 1]} {dt.day}, {dt.year}",
+        "time_ko": f"{ampm} {h12}시 {dt.minute:02d}분",
+        "time_en": dt.strftime("%H:%M"),
+        "weekday_ko": _WEEKDAY_KO[wd],
+        "weekday_en": _WEEKDAY_EN[wd],
+    }
+
+
+def now_block(now=None) -> str:
+    """시스템 지시문 끝에 붙이는 현재 한국 시각 블록."""
+    n = kst_now(now)
+    return (
+        "\n\n[CURRENT TIME — 현재 한국 시각 · Asia/Seoul, UTC+9]\n"
+        f"오늘은 {n['ko']} ({n['iso']}), 지금 시각은 {n['time_ko']} ({n['time_en']} KST)입니다.\n"
+        f"English: today is {n['en']} ({n['iso']}), current time {n['time_en']} KST.\n"
+        "- When the learner asks today's date, what day of the week it is, the time, or tomorrow/yesterday/this week, "
+        "answer with exactly this value: "
+        f"한국어 '오늘은 {n['ko']}이에요' / English 'Today is {n['en']}' (weekday: {n['weekday_ko']} / {n['weekday_en']}). "
+        "For tomorrow/yesterday, count from this date. Never say you do not know the date and never guess a different weekday.\n"
+        "- If your task is to translate text (not to chat), just translate it — do not answer the date yourself."
+    )
+
+
 def site_key(site: str) -> str:
     s = str(site or "").strip().lower()
     if s in ("younggo", "speak-young-go", "syg"):
@@ -196,17 +240,18 @@ def site_key(site: str) -> str:
     return s or "younggo"
 
 
-def build_system_prompt(site: str, lang: str, client_prompt: str, output_mode: str) -> str:
-    """사이트가 보낸 지시문이 있으면 그것을 쓰고, 없으면 사이트 기본 지시문을 만든다."""
+def build_system_prompt(site: str, lang: str, client_prompt: str, output_mode: str, now=None) -> str:
+    """사이트가 보낸 지시문이 있으면 그것을 쓰고, 없으면 사이트 기본 지시문을 만든다.
+    어느 경우든(평문 raw 포함) 현재 한국 시각(Asia/Seoul) 블록을 매 요청마다 붙인다."""
     prompt = str(client_prompt or "").strip()
     if not prompt:
         prompt = _SITE_PROMPTS.get(site_key(site), _DEFAULT_SITE_PROMPT)
         if str(lang or "").lower() == "ko" and site_key(site) == "younggo":
             prompt += "\nThe learner is Korean; keep your English simple and clear."
     if output_mode == "raw":
-        # 사이트가 자기 JSON 규격을 이미 지시문에 넣어 둔 경우 — 그대로 존중한다.
-        return prompt
-    return prompt + "\n\n" + _BASE_JSON_CONTRACT
+        # 사이트가 자기 JSON 규격을 이미 지시문에 넣어 둔 경우 — 그 지시문은 그대로 두고 시각 블록만 덧붙인다.
+        return prompt + now_block(now)
+    return prompt + now_block(now) + "\n\n" + _BASE_JSON_CONTRACT
 
 
 def to_chat_messages(payload: dict) -> list:
@@ -575,7 +620,8 @@ def run_tutor(payload: dict, transport=None) -> dict:
     output_mode = "raw" if str(payload.get("outputMode") or "").lower() == "raw" else "canonical"
 
     messages = to_chat_messages(payload)
-    system = build_system_prompt(site, lang, payload.get("systemPrompt"), output_mode)
+    now = kst_now()
+    system = build_system_prompt(site, lang, payload.get("systemPrompt"), output_mode, now=now)
     student_text = ""
     for m in reversed(messages):
         if m["role"] == "user":
@@ -657,6 +703,7 @@ def run_tutor(payload: dict, transport=None) -> dict:
                 })
                 if output_mode == "raw":
                     result["data"] = parse_json_loose(out.get("text", "")) or {}
+                result["server_time"] = now
                 return result
 
             attempt = {"provider": cfg["provider"], "model": cfg["model"],
@@ -735,6 +782,7 @@ class handler(BaseHTTPRequestHandler):
                 "note": "잠금 상태에서는 tier:paid 요청도 무료 트랙(Groq 무료 → Gemini 무료)만 사용합니다.",
             },
             "providers": provider_status(),
+            "server_time": kst_now(),
             "usage": {
                 "method": "POST",
                 "body": {"site": "younggo|malmun|playon", "tier": "free|paid", "lang": "en|ko",

@@ -164,6 +164,11 @@ Content-Type: application/json
 | `degraded` | 모든 제공자가 실패했는지 |
 | `attempts` | 시도한 제공자별 결과(상태·소요 ms) — 왜 백업으로 갔는지 그대로 보입니다 |
 | `extra` | 사이트가 자체 규격을 쓸 때의 추가 필드(`reply_ko`, `chips` 등) |
+| `server_time` | 이 요청을 처리한 한국 시각(`iso`·`ko`·`en`·`time_ko`·`time_en`) — 같은 값이 시스템 지시문 `[CURRENT TIME …]` 블록에도 들어갑니다 |
+
+> **현재 한국 시각 주입 (v1.5.0, 2026-12-26)** — 모든 요청(기본 지시문 · 사이트가 보낸 `systemPrompt` · `outputMode:"raw"` 포함)의 시스템 지시문 끝에
+> `[CURRENT TIME — 현재 한국 시각 · Asia/Seoul, UTC+9]` 블록을 매 요청마다 붙입니다. 그래서 어느 사이트에서 `"오늘 무슨 요일이야?"`·`"What day is today?"`를 물어도
+> `2026년 12월 26일 토요일` / `Saturday, December 26, 2026`처럼 오늘 날짜를 정확히 답합니다.
 
 `GET /api/tutor` 는 키 값 없이 **설정 상태와 트랙 순서**를 알려 줍니다(배포 확인용).
 

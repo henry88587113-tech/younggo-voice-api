@@ -337,9 +337,11 @@ class PromptAndMessageTests(unittest.TestCase):
         self.assertIn("하늘", prompt)
         self.assertIn("nextQuestion", prompt)
 
-    def test_raw_mode_keeps_client_prompt_untouched(self):
+    def test_raw_mode_keeps_client_prompt_and_appends_now_block(self):
         prompt = tutor.build_system_prompt("younggo", "en", "MY OWN SCHEMA", "raw")
-        self.assertEqual(prompt, "MY OWN SCHEMA")
+        self.assertTrue(prompt.startswith("MY OWN SCHEMA"))
+        self.assertIn("[CURRENT TIME", prompt)
+        self.assertIn("토요일", prompt)
 
     def test_raw_mode_returns_data(self):
         def transport(url, payload, headers, timeout):
@@ -404,7 +406,7 @@ class NaturalKoreanStyleTests(unittest.TestCase):
         with free_env(), clear_paid_env():
             self.assertFalse(tutor.paid_tier_enabled())
             self.assertEqual(tutor.paid_chain(), [])
-        self.assertEqual(tutor.SERVICE_VERSION, "1.4.1")
+        self.assertEqual(tutor.SERVICE_VERSION, "1.5.0")
 
 
 class RawModePlainTextTests(unittest.TestCase):
@@ -462,6 +464,71 @@ class RawModePlainTextTests(unittest.TestCase):
     def test_response_key_is_read_as_reply(self):
         norm = tutor.normalize_reply('{"response": "와, 날씨 진짜 좋죠!"}', "오늘 날씨 좋아요")
         self.assertEqual(norm["reply"], "와, 날씨 진짜 좋죠!")
+
+
+class KoreaTimePromptTests(unittest.TestCase):
+    """2026-12-26 — "오늘 무슨 요일이야?"에 날짜·요일을 모른다고 답하던 문제 수리.
+
+    모든 /api/tutor 요청의 시스템 지시문(기본 지시문 · 사이트가 보낸 지시문 · 평문 raw 포함)에
+    Asia/Seoul 기준 오늘 날짜·요일·시각을 매 요청마다 주입한다.
+    """
+
+    def test_kst_now_formats_korean_and_english(self):
+        from datetime import datetime, timezone
+        # 2026-12-26 05:05 UTC = 2026-12-26 14:05 KST (토요일)
+        n = tutor.kst_now(datetime(2026, 12, 26, 5, 5, tzinfo=timezone.utc))
+        self.assertEqual(n["iso"], "2026-12-26")
+        self.assertEqual(n["ko"], "2026년 12월 26일 토요일")
+        self.assertEqual(n["en"], "Saturday, December 26, 2026")
+        self.assertEqual(n["time_en"], "14:05")
+        self.assertEqual(n["time_ko"], "오후 2시 05분")
+
+    def test_kst_now_rolls_over_utc_midnight(self):
+        from datetime import datetime, timezone
+        # 2026-12-26 15:30 UTC = 2026-12-27 00:30 KST (일요일)
+        n = tutor.kst_now(datetime(2026, 12, 26, 15, 30, tzinfo=timezone.utc))
+        self.assertEqual(n["ko"], "2026년 12월 27일 일요일")
+        self.assertEqual(n["en"], "Sunday, December 27, 2026")
+
+    def test_now_block_in_default_prompt(self):
+        prompt = tutor.build_system_prompt("malmun", "ko", "", "canonical")
+        self.assertIn("[CURRENT TIME", prompt)
+        self.assertIn("오늘은 ", prompt)
+        self.assertIn("요일", prompt)
+        # JSON 계약은 시각 블록 뒤에 그대로 남는다
+        self.assertGreater(prompt.find("nextQuestion"), prompt.find("[CURRENT TIME"))
+
+    def test_now_block_in_client_prompt_canonical_and_raw(self):
+        from datetime import datetime, timezone
+        fixed = datetime(2026, 12, 26, 5, 5, tzinfo=timezone.utc)  # 2026-12-26 14:05 KST 토요일
+        canon = tutor.build_system_prompt("playon", "ko", "YOU ARE HANA", "canonical", now=fixed)
+        raw = tutor.build_system_prompt("malmun", "ko", "YOU ARE MINJUN", "raw", now=fixed)
+        for p in (canon, raw):
+            self.assertTrue(p.startswith("YOU ARE "))
+            self.assertIn("[CURRENT TIME", p)
+            self.assertIn("2026년 12월 26일 토요일", p)
+            self.assertIn("Saturday, December 26, 2026", p)
+            self.assertNotIn("화요일", p)
+
+    def test_system_prompt_sent_to_provider_has_today(self):
+        seen = {}
+
+        def transport(url, payload, headers, timeout):
+            seen["payload"] = payload
+            return 200, groq_body({"reply": "오늘은 토요일이에요!"}), ""
+
+        with free_env(), clear_paid_env():
+            res = tutor.run_tutor(
+                {"site": "playon", "lang": "ko", "outputMode": "raw", "systemPrompt": "너는 하나쌤이다.",
+                 "messages": [{"role": "user", "content": "오늘 무슨 요일이야?"}]},
+                transport=transport,
+            )
+        system_msg = seen["payload"]["messages"][0]
+        self.assertEqual(system_msg["role"], "system")
+        self.assertIn("토요일", system_msg["content"])
+        self.assertIn("Saturday, December 26, 2026", system_msg["content"])
+        self.assertRegex(res["server_time"]["iso"], r"^\d{4}-\d{2}-\d{2}$")
+        self.assertEqual(res["server_time"]["iso"], system_msg["content"].split("(")[1][:10])
 
 
 if __name__ == "__main__":
